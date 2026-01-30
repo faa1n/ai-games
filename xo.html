@@ -1,0 +1,615 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Tic-Tac-Toe Pro - Faan AI</title>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700&family=Tajawal:wght@500;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        
+        body { 
+            background: linear-gradient(135deg, #0a0a1a 0%, #1a0a2e 100%);
+            color: #fff; 
+            font-family: 'Tajawal', 'Segoe UI', sans-serif; 
+            overflow: hidden; 
+            display: flex; 
+            justify-content: center; 
+            align-items: center; 
+            height: 100vh; 
+            width: 100vw; 
+        }
+        
+        canvas { 
+            position: absolute; 
+            top: 0; left: 0; 
+            width: 100%; height: 100%; 
+            transform: scaleX(-1); 
+            z-index: 1; 
+        }
+        
+        #loadingScreen { 
+            position: absolute; 
+            top: 0; left: 0; 
+            width: 100%; height: 100%; 
+            background: linear-gradient(135deg, #0a0a1a 0%, #1a0a2e 100%);
+            z-index: 50; 
+            display: flex; 
+            flex-direction: column; 
+            justify-content: center; 
+            align-items: center; 
+        }
+        
+        .loader-container { text-align: center; }
+        
+        .loader { 
+            width: 80px; height: 80px;
+            border: 4px solid rgba(0, 255, 136, 0.1);
+            border-top: 4px solid #00ff88;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 25px;
+        }
+        
+        .loader-text {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 1.2rem;
+            color: #00ff88;
+            letter-spacing: 2px;
+            animation: pulse 1.5s ease-in-out infinite;
+        }
+        
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+
+        .hud { 
+            position: absolute; 
+            top: 20px; left: 0; 
+            width: 100%; 
+            display: flex; 
+            justify-content: center; 
+            gap: 20px; 
+            z-index: 10; 
+            pointer-events: none; 
+        }
+        
+        .info-box { 
+            background: rgba(0, 0, 0, 0.6); 
+            padding: 15px 25px; 
+            border-radius: 20px; 
+            border: 2px solid rgba(255, 255, 255, 0.1);
+            text-align: center; 
+            min-width: 100px; 
+            backdrop-filter: blur(10px);
+            transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            transform: scale(1);
+        }
+        
+        .active-turn { 
+            border-color: var(--player-color) !important; 
+            background: rgba(0, 50, 30, 0.8); 
+            box-shadow: 0 0 30px rgba(var(--player-rgb), 0.4);
+            transform: scale(1.1);
+        }
+        
+        .info-box.o-box { --player-color: #00ff88; --player-rgb: 0, 255, 136; }
+        .info-box.x-box { --player-color: #ff0055; --player-rgb: 255, 0, 85; }
+        
+        .gesture-icon { 
+            font-size: 2.5rem; 
+            display: block; 
+            margin-bottom: 5px;
+            filter: drop-shadow(0 0 10px currentColor);
+        }
+        
+        .label { 
+            font-family: 'Orbitron', sans-serif;
+            font-size: 1.2rem; 
+            font-weight: bold;
+            letter-spacing: 2px;
+        }
+        
+        .o-box .label { color: #00ff88; }
+        .x-box .label { color: #ff0055; }
+        
+        #winBox { 
+            position: absolute; 
+            top: 50%; left: 50%; 
+            transform: translate(-50%, -50%) scale(0);
+            background: rgba(0, 0, 0, 0.95); 
+            padding: 40px 60px; 
+            border-radius: 30px; 
+            border: 3px solid gold; 
+            text-align: center; 
+            z-index: 20;
+            backdrop-filter: blur(20px);
+            box-shadow: 0 0 60px rgba(255, 215, 0, 0.3);
+            transition: transform 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        
+        #winBox.show { transform: translate(-50%, -50%) scale(1); }
+        
+        #winText {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 2.5rem;
+            margin-bottom: 15px;
+            text-shadow: 0 0 20px currentColor;
+        }
+        
+        .win-subtitle { font-size: 1rem; color: rgba(255, 255, 255, 0.7); }
+        
+        #readyBox { 
+            position: absolute; 
+            top: 50%; left: 50%; 
+            transform: translate(-50%, -50%); 
+            background: rgba(0, 0, 0, 0.9); 
+            width: 150px; height: 150px;
+            border-radius: 50%; 
+            border: 4px solid #00e5ff; 
+            display: none; 
+            justify-content: center; 
+            align-items: center;
+            z-index: 30; 
+            box-shadow: 0 0 60px #00e5ff, inset 0 0 30px rgba(0, 229, 255, 0.2);
+        }
+        
+        #readyText { 
+            font-family: 'Orbitron', sans-serif;
+            font-size: 4rem; 
+            font-weight: bold; 
+            color: #fff;
+            text-shadow: 0 0 20px #00e5ff;
+        }
+
+        .back-btn { 
+            position: absolute; 
+            bottom: 30px; right: 30px; 
+            text-decoration: none; 
+            color: white; 
+            background: rgba(0,0,0,0.6); 
+            padding: 12px 25px; 
+            border-radius: 50px; 
+            border: 2px solid rgba(255, 255, 255, 0.2);
+            z-index: 100; 
+            font-weight: bold; 
+            font-size: 1rem;
+            backdrop-filter: blur(10px);
+            transition: all 0.3s ease;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        
+        .back-btn:hover {
+            background: rgba(255, 255, 255, 0.1);
+            border-color: #00ff88;
+            color: #00ff88;
+            transform: translateY(-2px);
+        }
+        
+        .score-display {
+            position: absolute;
+            bottom: 30px;
+            left: 30px;
+            background: rgba(0, 0, 0, 0.6);
+            padding: 15px 25px;
+            border-radius: 20px;
+            border: 2px solid rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            z-index: 10;
+        }
+        
+        .score-row {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+            margin: 5px 0;
+        }
+        
+        .score-label { font-size: 1.2rem; }
+        
+        .score-value {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 1.5rem;
+            font-weight: bold;
+        }
+        
+        .score-row.o .score-value { color: #00ff88; }
+        .score-row.x .score-value { color: #ff0055; }
+
+        .video-input { display: none; }
+    </style>
+</head>
+<body>
+    <div id="loadingScreen">
+        <div class="loader-container">
+            <div class="loader"></div>
+            <div class="loader-text">جاري التحميل...</div>
+        </div>
+    </div>
+
+    <a href="index.html" class="back-btn"><span>🏠</span><span>خروج</span></a>
+
+    <div class="hud">
+        <div class="info-box o-box active-turn" id="oBox">
+            <span class="gesture-icon">👌</span>
+            <span class="label">O</span>
+        </div>
+        <div class="info-box x-box" id="xBox">
+            <span class="gesture-icon">🤌</span>
+            <span class="label">X</span>
+        </div>
+    </div>
+    
+    <div class="score-display">
+        <div class="score-row o">
+            <span class="score-label">⭕</span>
+            <span class="score-value" id="oScore">0</span>
+        </div>
+        <div class="score-row x">
+            <span class="score-label">❌</span>
+            <span class="score-value" id="xScore">0</span>
+        </div>
+    </div>
+
+    <div id="winBox">
+        <h2 id="winText"></h2>
+        <span class="win-subtitle">✊ ضم يديك لإعادة اللعب</span>
+    </div>
+
+    <div id="readyBox">
+        <h1 id="readyText">3</h1>
+    </div>
+
+    <video class="video-input" playsinline webkit-playsinline muted autoplay></video>
+    <canvas class="output_canvas"></canvas>
+
+    <script>
+        const videoElement = document.querySelector('.video-input');
+        const canvasElement = document.querySelector('.output_canvas');
+        const canvasCtx = canvasElement.getContext('2d');
+        const loadingScreen = document.getElementById('loadingScreen');
+        const winBox = document.getElementById('winBox');
+        const winText = document.getElementById('winText');
+        const readyBox = document.getElementById('readyBox');
+        const readyText = document.getElementById('readyText');
+        const oBox = document.getElementById('oBox');
+        const xBox = document.getElementById('xBox');
+        const oScoreEl = document.getElementById('oScore');
+        const xScoreEl = document.getElementById('xScore');
+
+        let board = [[0,0,0], [0,0,0], [0,0,0]];
+        let gameActive = true;
+        let cooldown = 0;
+        let currentPlayer = 2;
+        let isModelLoaded = false;
+        let isResetting = false;
+        let scores = { o: 0, x: 0 };
+        let canvasW, canvasH, cellSize, gridLeft, gridTop;
+        
+        // Smoothing
+        let smoothedCursor = { x: 0, y: 0 };
+        const SMOOTHING = 0.35;
+        
+        // Gesture stability
+        let gestureConfidence = { o: 0, x: 0 };
+        const GESTURE_THRESHOLD = 4;
+        
+        // Particles
+        let particles = [];
+
+        // Audio
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        
+        function playSound(freq, type = 'sine', duration = 0.15) {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.frequency.value = freq;
+            osc.type = type;
+            gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
+            osc.start();
+            osc.stop(audioCtx.currentTime + duration);
+        }
+        
+        function playWinSound() {
+            [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => playSound(f, 'sine', 0.2), i * 100));
+        }
+
+        function resizeGame() {
+            canvasElement.width = window.innerWidth;
+            canvasElement.height = window.innerHeight;
+            canvasW = canvasElement.width;
+            canvasH = canvasElement.height;
+            const boardWidth = Math.min(canvasW * 0.85, canvasH * 0.65, 500);
+            cellSize = boardWidth / 3;
+            gridLeft = (canvasW - boardWidth) / 2;
+            gridTop = (canvasH - boardWidth) / 2;
+        }
+        window.addEventListener('resize', resizeGame);
+        resizeGame();
+
+        const hands = new Hands({locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`});
+        hands.setOptions({ maxNumHands: 2, modelComplexity: 1, minDetectionConfidence: 0.7, minTrackingConfidence: 0.7 });
+        hands.onResults(onResults);
+
+        function checkWin() {
+            const lines = [[[0,0],[0,1],[0,2]], [[1,0],[1,1],[1,2]], [[2,0],[2,1],[2,2]], [[0,0],[1,0],[2,0]], [[0,1],[1,1],[2,1]], [[0,2],[1,2],[2,2]], [[0,0],[1,1],[2,2]], [[0,2],[1,1],[2,0]]];
+            for (let line of lines) {
+                const [a, b, c] = line;
+                if (board[a[0]][a[1]] !== 0 && board[a[0]][a[1]] === board[b[0]][b[1]] && board[a[0]][a[1]] === board[c[0]][c[1]]) 
+                    return { winner: board[a[0]][a[1]], line };
+            }
+            if (!board.flat().includes(0)) return { winner: 3, line: null };
+            return { winner: 0, line: null };
+        }
+
+        function resetGame() {
+            if (isResetting) return;
+            isResetting = true;
+            board = [[0,0,0],[0,0,0],[0,0,0]];
+            winBox.classList.remove('show');
+            readyBox.style.display = 'flex';
+            let count = 3;
+            readyText.innerText = count;
+            playSound(400);
+
+            const timer = setInterval(() => {
+                count--;
+                if (count > 0) { readyText.innerText = count; playSound(400 + (3-count) * 100); }
+                else {
+                    clearInterval(timer);
+                    readyText.innerText = "GO!";
+                    playSound(800, 'sine', 0.2);
+                    setTimeout(() => {
+                        readyBox.style.display = 'none';
+                        gameActive = true;
+                        isResetting = false;
+                        currentPlayer = 2;
+                        updateTurnVisuals();
+                        cooldown = 20;
+                    }, 500);
+                }
+            }, 800);
+        }
+
+        function updateTurnVisuals() {
+            if (currentPlayer === 2) { oBox.classList.add('active-turn'); xBox.classList.remove('active-turn'); }
+            else { xBox.classList.add('active-turn'); oBox.classList.remove('active-turn'); }
+        }
+
+        function dist(p1, p2) { return Math.hypot(p1.x - p2.x, p1.y - p2.y); }
+        function isFist(lm) { return lm[8].y > lm[6].y && lm[12].y > lm[10].y && lm[16].y > lm[14].y && lm[20].y > lm[18].y; }
+
+        function isGestureO(lm) {
+            const t = {x: lm[4].x * canvasW, y: lm[4].y * canvasH}; 
+            const i = {x: lm[8].x * canvasW, y: lm[8].y * canvasH}; 
+            const m = {x: lm[12].x * canvasW, y: lm[12].y * canvasH}; 
+            const w = {x: lm[0].x * canvasW, y: lm[0].y * canvasH}; 
+            return dist(t, i) < 50 && dist(m, w) > 100;
+        }
+
+        function isGestureX(lm) {
+            const t = {x: lm[4].x * canvasW, y: lm[4].y * canvasH};
+            const i = {x: lm[8].x * canvasW, y: lm[8].y * canvasH};
+            const m = {x: lm[12].x * canvasW, y: lm[12].y * canvasH};
+            return (dist(t, i) + dist(t, m)) / 2 < 50;
+        }
+
+        function createParticle(x, y, color) {
+            for (let i = 0; i < 8; i++) {
+                particles.push({ x, y, vx: (Math.random() - 0.5) * 12, vy: (Math.random() - 0.5) * 12, life: 1, color });
+            }
+        }
+        
+        function updateParticles() {
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.x += p.vx; p.y += p.vy; p.life -= 0.025; p.vy += 0.3;
+                if (p.life <= 0) { particles.splice(i, 1); continue; }
+                canvasCtx.globalAlpha = p.life;
+                canvasCtx.fillStyle = p.color;
+                canvasCtx.beginPath();
+                canvasCtx.arc(p.x, p.y, 6 * p.life, 0, Math.PI * 2);
+                canvasCtx.fill();
+            }
+            canvasCtx.globalAlpha = 1;
+        }
+
+        function onResults(results) {
+            if (!isModelLoaded) { isModelLoaded = true; loadingScreen.style.display = 'none'; audioCtx.resume(); }
+
+            canvasCtx.save();
+            canvasCtx.clearRect(0, 0, canvasW, canvasH);
+            canvasCtx.drawImage(results.image, 0, 0, canvasW, canvasH);
+            
+            const gradient = canvasCtx.createRadialGradient(canvasW/2, canvasH/2, 0, canvasW/2, canvasH/2, canvasW/2);
+            gradient.addColorStop(0, 'rgba(0, 0, 0, 0.5)');
+            gradient.addColorStop(1, 'rgba(0, 0, 0, 0.8)');
+            canvasCtx.fillStyle = gradient;
+            canvasCtx.fillRect(0, 0, canvasW, canvasH);
+
+            drawGrid();
+            drawMarks();
+            updateParticles();
+
+            if (results.multiHandLandmarks) {
+                for (const landmarks of results.multiHandLandmarks) {
+                    canvasCtx.shadowColor = '#00e5ff';
+                    canvasCtx.shadowBlur = 10;
+                    drawConnectors(canvasCtx, landmarks, HAND_CONNECTIONS, {color: '#00e5ff', lineWidth: 2});
+                    canvasCtx.shadowBlur = 0;
+                    drawLandmarks(canvasCtx, landmarks, {color: '#ffffff', lineWidth: 1, radius: 3});
+                }
+            }
+
+            if (!gameActive && !isResetting && results.multiHandLandmarks && results.multiHandLandmarks.length === 2) {
+                if (isFist(results.multiHandLandmarks[0]) && isFist(results.multiHandLandmarks[1])) {
+                    resetGame();
+                    canvasCtx.restore();
+                    return;
+                }
+            }
+
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                const lm = results.multiHandLandmarks[0];
+                const rawX = (lm[8].x * canvasW + lm[4].x * canvasW) / 2;
+                const rawY = (lm[8].y * canvasH + lm[4].y * canvasH) / 2;
+                
+                smoothedCursor.x += (rawX - smoothedCursor.x) * SMOOTHING;
+                smoothedCursor.y += (rawY - smoothedCursor.y) * SMOOTHING;
+
+                const cursorColor = currentPlayer === 2 ? '#00ff88' : '#ff0055';
+                
+                canvasCtx.shadowColor = cursorColor;
+                canvasCtx.shadowBlur = 25;
+                canvasCtx.beginPath();
+                canvasCtx.arc(smoothedCursor.x, smoothedCursor.y, 15, 0, Math.PI * 2);
+                canvasCtx.fillStyle = cursorColor;
+                canvasCtx.fill();
+                canvasCtx.shadowBlur = 0;
+                
+                canvasCtx.beginPath();
+                canvasCtx.arc(smoothedCursor.x, smoothedCursor.y, 28, 0, Math.PI * 2);
+                canvasCtx.strokeStyle = cursorColor;
+                canvasCtx.lineWidth = 2;
+                canvasCtx.stroke();
+
+                if (gameActive && !isResetting) {
+                    const O_det = isGestureO(lm);
+                    const X_det = isGestureX(lm);
+                    
+                    if (O_det) gestureConfidence.o = Math.min(gestureConfidence.o + 1, GESTURE_THRESHOLD + 1);
+                    else gestureConfidence.o = Math.max(gestureConfidence.o - 1, 0);
+                    if (X_det) gestureConfidence.x = Math.min(gestureConfidence.x + 1, GESTURE_THRESHOLD + 1);
+                    else gestureConfidence.x = Math.max(gestureConfidence.x - 1, 0);
+                    
+                    if (cooldown > 0) cooldown--;
+
+                    if (cooldown === 0) {
+                        let col = Math.floor((smoothedCursor.x - gridLeft) / cellSize);
+                        let row = Math.floor((smoothedCursor.y - gridTop) / cellSize);
+
+                        if (col >= 0 && col < 3 && row >= 0 && row < 3) {
+                            canvasCtx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+                            canvasCtx.fillRect(gridLeft + col*cellSize + 5, gridTop + row*cellSize + 5, cellSize - 10, cellSize - 10);
+
+                            if (board[row][col] === 0) {
+                                if (gestureConfidence.o >= GESTURE_THRESHOLD && currentPlayer === 2) {
+                                    board[row][col] = 2; currentPlayer = 1; updateTurnVisuals(); cooldown = 25;
+                                    gestureConfidence.o = 0;
+                                    playSound(800); setTimeout(() => playSound(1000), 50);
+                                    createParticle(gridLeft + col*cellSize + cellSize/2, gridTop + row*cellSize + cellSize/2, '#00ff88');
+                                } else if (gestureConfidence.x >= GESTURE_THRESHOLD && currentPlayer === 1) {
+                                    board[row][col] = 1; currentPlayer = 2; updateTurnVisuals(); cooldown = 25;
+                                    gestureConfidence.x = 0;
+                                    playSound(600); setTimeout(() => playSound(750), 50);
+                                    createParticle(gridLeft + col*cellSize + cellSize/2, gridTop + row*cellSize + cellSize/2, '#ff0055');
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (gameActive && !isResetting) {
+                const result = checkWin();
+                if (result.winner !== 0) {
+                    gameActive = false;
+                    setTimeout(() => winBox.classList.add('show'), 300);
+                    
+                    if (result.winner === 1) { 
+                        winText.innerText = "❌ فاز X! 🎉"; winText.style.color = "#ff0055";
+                        scores.x++; xScoreEl.innerText = scores.x;
+                    } else if (result.winner === 2) { 
+                        winText.innerText = "⭕ فاز O! 🎉"; winText.style.color = "#00ff88";
+                        scores.o++; oScoreEl.innerText = scores.o;
+                    } else { winText.innerText = "🤝 تعادل!"; winText.style.color = "#fff"; }
+                    
+                    if (result.winner !== 3) {
+                        playWinSound();
+                        if (result.line) result.line.forEach(([r, c]) => createParticle(gridLeft + c*cellSize + cellSize/2, gridTop + r*cellSize + cellSize/2, result.winner === 2 ? '#00ff88' : '#ff0055'));
+                    }
+                }
+            }
+            canvasCtx.restore();
+        }
+
+        function drawGrid() {
+            canvasCtx.shadowColor = 'rgba(0, 229, 255, 0.5)';
+            canvasCtx.shadowBlur = 20;
+            canvasCtx.strokeStyle = 'rgba(255, 255, 255, 0.7)';
+            canvasCtx.lineWidth = 4;
+            canvasCtx.lineCap = "round";
+            canvasCtx.beginPath();
+            for (let i = 1; i < 3; i++) {
+                canvasCtx.moveTo(gridLeft + i * cellSize, gridTop + 10);
+                canvasCtx.lineTo(gridLeft + i * cellSize, gridTop + 3 * cellSize - 10);
+                canvasCtx.moveTo(gridLeft + 10, gridTop + i * cellSize);
+                canvasCtx.lineTo(gridLeft + 3 * cellSize - 10, gridTop + i * cellSize);
+            }
+            canvasCtx.stroke();
+            canvasCtx.shadowBlur = 0;
+        }
+
+        function drawMarks() {
+            for (let r = 0; r < 3; r++) {
+                for (let c = 0; c < 3; c++) {
+                    const val = board[r][c];
+                    if (val !== 0) {
+                        const cx = gridLeft + c * cellSize + cellSize / 2;
+                        const cy = gridTop + r * cellSize + cellSize / 2;
+                        const size = cellSize * 0.32;
+                        
+                        canvasCtx.save();
+                        canvasCtx.translate(cx, cy);
+                        canvasCtx.scale(-1, 1);
+                        
+                        if (val === 1) {
+                            canvasCtx.strokeStyle = '#ff0055';
+                            canvasCtx.shadowColor = '#ff0055';
+                            canvasCtx.shadowBlur = 25;
+                            canvasCtx.lineWidth = 8;
+                            canvasCtx.lineCap = 'round';
+                            canvasCtx.beginPath();
+                            canvasCtx.moveTo(-size, -size); canvasCtx.lineTo(size, size);
+                            canvasCtx.moveTo(size, -size); canvasCtx.lineTo(-size, size);
+                            canvasCtx.stroke();
+                        } else {
+                            canvasCtx.strokeStyle = '#00ff88';
+                            canvasCtx.shadowColor = '#00ff88';
+                            canvasCtx.shadowBlur = 25;
+                            canvasCtx.lineWidth = 8;
+                            canvasCtx.beginPath();
+                            canvasCtx.arc(0, 0, size, 0, Math.PI * 2);
+                            canvasCtx.stroke();
+                        }
+                        canvasCtx.restore();
+                    }
+                }
+            }
+        }
+        
+        // Detect mobile and use lower resolution
+        const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+        const camWidth = isMobile ? 640 : 1280;
+        const camHeight = isMobile ? 480 : 720;
+        
+        const camera = new Camera(videoElement, {
+            onFrame: async () => { await hands.send({image: videoElement}); },
+            width: camWidth, height: camHeight
+        });
+
+        camera.start().catch(err => {
+            loadingScreen.innerHTML = '<div style="text-align:center;padding:20px;"><div style="font-size:3rem;margin-bottom:20px;">📷</div><div style="color:#ff0055;">فشل تشغيل الكاميرا</div></div>';
+        });
+    </script>
+</body>
+</html>

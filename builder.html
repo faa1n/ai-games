@@ -1,0 +1,616 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tower Builder - Faan AI</title>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&family=Tajawal:wght@500;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.19.0/matter.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        
+        body {
+            font-family: 'Tajawal', sans-serif;
+            background: #000;
+            overflow: hidden;
+            height: 100vh;
+        }
+
+        #loadingScreen {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: linear-gradient(135deg, #0a0a1a 0%, #1a0a2e 100%);
+            z-index: 50;
+            display: flex; flex-direction: column;
+            justify-content: center; align-items: center;
+        }
+        
+        .loader {
+            width: 80px; height: 80px;
+            border: 4px solid rgba(255, 107, 53, 0.1);
+            border-top: 4px solid #ff6b35;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin-bottom: 25px;
+        }
+        
+        .loader-text {
+            font-family: 'Orbitron', sans-serif;
+            color: #ff6b35;
+            font-size: 1.2rem;
+        }
+        
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        canvas {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            transform: scaleX(-1);
+        }
+
+        .hud {
+            position: absolute;
+            top: 20px; left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.8);
+            padding: 15px 40px;
+            border-radius: 30px;
+            border: 2px solid rgba(255, 107, 53, 0.5);
+            z-index: 10;
+            backdrop-filter: blur(15px);
+            text-align: center;
+            display: flex;
+            gap: 30px;
+            pointer-events: none;
+        }
+        
+        .stat {
+            text-align: center;
+        }
+        
+        .stat-value {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 1.8rem;
+            color: #ff6b35;
+        }
+        
+        .stat-label {
+            color: #aaa;
+            font-size: 0.85rem;
+        }
+
+        .status-bar {
+            position: absolute;
+            top: 100px; left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.7);
+            padding: 10px 25px;
+            border-radius: 20px;
+            z-index: 10;
+            color: #fff;
+            font-size: 1rem;
+        }
+
+        .back-btn {
+            position: absolute;
+            bottom: 30px; left: 50%;
+            transform: translateX(-50%);
+            text-decoration: none;
+            color: white;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 15px 35px;
+            border: 2px solid rgba(255,255,255,0.2);
+            border-radius: 50px;
+            z-index: 100;
+            font-weight: bold;
+            transition: all 0.3s;
+            backdrop-filter: blur(10px);
+        }
+        
+        .back-btn:hover {
+            border-color: #ff6b35;
+            color: #ff6b35;
+        }
+
+        .controls {
+            position: absolute;
+            right: 20px;
+            top: 50%;
+            transform: translateY(-50%);
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            z-index: 10;
+        }
+        
+        .control-btn {
+            background: rgba(0, 0, 0, 0.7);
+            border: 2px solid rgba(255,255,255,0.2);
+            color: #fff;
+            width: 50px; height: 50px;
+            border-radius: 50%;
+            font-size: 1.5rem;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+        
+        .control-btn:hover {
+            border-color: #ff6b35;
+            transform: scale(1.1);
+        }
+
+        video { display: none; }
+    </style>
+</head>
+<body>
+    <div id="loadingScreen">
+        <div class="loader"></div>
+        <div class="loader-text">جاري التحميل...</div>
+    </div>
+
+    <canvas id="canvas"></canvas>
+    <video id="video" playsinline webkit-playsinline muted autoplay></video>
+    
+    <div class="hud">
+        <div class="stat">
+            <div class="stat-value" id="heightDisplay">0</div>
+            <div class="stat-label">الارتفاع</div>
+        </div>
+        <div class="stat">
+            <div class="stat-value" id="blocksDisplay">0</div>
+            <div class="stat-label">القطع</div>
+        </div>
+        <div class="stat">
+            <div class="stat-value" id="bestDisplay">0</div>
+            <div class="stat-label">أفضل</div>
+        </div>
+    </div>
+    
+    <div class="status-bar" id="statusBar">👌 اقرص لالتقاط القطعة</div>
+    
+    <div class="controls">
+        <button class="control-btn" id="newBlock" title="قطعة جديدة">🧱</button>
+        <button class="control-btn" id="resetGame" title="إعادة">🔄</button>
+    </div>
+
+    <a href="index.html" class="back-btn">🏠 خروج</a>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const video = document.getElementById('video');
+        const loadingScreen = document.getElementById('loadingScreen');
+        const heightDisplay = document.getElementById('heightDisplay');
+        const blocksDisplay = document.getElementById('blocksDisplay');
+        const bestDisplay = document.getElementById('bestDisplay');
+        const statusBar = document.getElementById('statusBar');
+
+        let w, h;
+        let isModelLoaded = false;
+        let engine = null;
+        let ground = null;
+        let hasWon = false;
+        let goalLineY = 0;
+        
+        // Load best score
+        let bestHeight = parseInt(localStorage.getItem('builderBest')) || 0;
+        bestDisplay.textContent = bestHeight;
+        
+        // Smoothed hand
+        let smoothedHand = { x: 0, y: 0 };
+        const SMOOTHING = 0.35;
+        
+        // Particles
+        let particles = [];
+        
+        // Audio
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        
+        function playSound(freq, duration = 0.1, type = 'sine') {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.frequency.value = freq;
+            osc.type = type;
+            gain.gain.setValueAtTime(0.08, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
+            osc.start();
+            osc.stop(audioCtx.currentTime + duration);
+        }
+
+        function resize() {
+            canvas.width = w = window.innerWidth;
+            canvas.height = h = window.innerHeight;
+            goalLineY = h * 0.2; // Goal line at 20% from top
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        // Matter.js setup
+        const Engine = Matter.Engine;
+        const World = Matter.World;
+        const Bodies = Matter.Bodies;
+        const Body = Matter.Body;
+        const Composite = Matter.Composite;
+
+        engine = Engine.create();
+        engine.world.gravity.y = 1.5;
+        
+        // Disable sleeping for more stable physics
+        engine.enableSleeping = false;
+
+        // Ground
+        ground = Bodies.rectangle(w / 2, h - 25, w * 3, 50, { 
+            isStatic: true,
+            friction: 1,
+            label: 'ground'
+        });
+        
+        // Walls to prevent blocks from falling off
+        const leftWall = Bodies.rectangle(-25, h / 2, 50, h * 2, { 
+            isStatic: true,
+            friction: 1,
+            label: 'wall'
+        });
+        const rightWall = Bodies.rectangle(w + 25, h / 2, 50, h * 2, { 
+            isStatic: true,
+            friction: 1,
+            label: 'wall'
+        });
+        
+        World.add(engine.world, [ground, leftWall, rightWall]);
+
+        // Blocks
+        let blocks = [];
+        let currentBlock = null;
+        let isGrabbing = false;
+        let blockCount = 0;
+        
+        // Block colors
+        const blockColors = [
+            '#ff6b35', '#00ffff', '#ff00ff', '#ffff00', '#00ff88', '#ff0055', '#8855ff'
+        ];
+
+        function spawnBlock() {
+            const blockW = 80 + Math.random() * 40;
+            const blockH = 35 + Math.random() * 20;
+            const color = blockColors[Math.floor(Math.random() * blockColors.length)];
+            
+            const block = Bodies.rectangle(w / 2, 100, blockW, blockH, {
+                friction: 0.95,
+                restitution: 0.02,
+                frictionAir: 0.005,
+                frictionStatic: 1,
+                density: 0.003,
+                slop: 0.01
+            });
+            block.color = color;
+            block.placed = false;
+            block.blockW = blockW;
+            block.blockH = blockH;
+            
+            World.add(engine.world, block);
+            blocks.push(block);
+            currentBlock = block;
+            
+            playSound(500);
+            return block;
+        }
+
+        function calculateHeight() {
+            if (blocks.length === 0) return 0;
+            let minY = h;
+            for (let block of blocks) {
+                if (block.placed && block.position.y < minY) {
+                    minY = block.position.y;
+                }
+            }
+            const height = Math.floor((h - 50 - minY) / 10);
+            return Math.max(0, height);
+        }
+
+        function spawnParticles(x, y, color, count = 10) {
+            for (let i = 0; i < count; i++) {
+                particles.push({
+                    x, y,
+                    vx: (Math.random() - 0.5) * 10,
+                    vy: (Math.random() - 0.5) * 10 - 5,
+                    life: 1,
+                    color
+                });
+            }
+        }
+        
+        function checkWin() {
+            if (hasWon) return;
+            for (let block of blocks) {
+                if (block.placed && block.position.y < goalLineY) {
+                    hasWon = true;
+                    playSound(800, 0.3);
+                    playSound(1000, 0.3);
+                    playSound(1200, 0.3);
+                    
+                    // Celebration particles
+                    for (let i = 0; i < 50; i++) {
+                        setTimeout(() => {
+                            spawnParticles(
+                                Math.random() * w, 
+                                Math.random() * h * 0.5, 
+                                blockColors[Math.floor(Math.random() * blockColors.length)],
+                                5
+                            );
+                        }, i * 50);
+                    }
+                    
+                    statusBar.innerHTML = '🏆 فوز! وصلت للهدف! 🎉';
+                    statusBar.style.color = '#ffff00';
+                    statusBar.style.fontSize = '1.5rem';
+                    
+                    // Update best if needed
+                    const height = calculateHeight();
+                    if (height > bestHeight) {
+                        bestHeight = height;
+                        bestDisplay.textContent = bestHeight;
+                        localStorage.setItem('builderBest', bestHeight);
+                    }
+                    break;
+                }
+            }
+        }
+
+        // Controls
+        document.getElementById('newBlock').onclick = () => {
+            if (!currentBlock || currentBlock.placed) {
+                spawnBlock();
+            }
+        };
+        
+        document.getElementById('resetGame').onclick = () => {
+            for (let block of blocks) {
+                World.remove(engine.world, block);
+            }
+            blocks = [];
+            currentBlock = null;
+            blockCount = 0;
+            blocksDisplay.textContent = 0;
+            heightDisplay.textContent = 0;
+            hasWon = false;
+            statusBar.textContent = '👌 اقرص لالتقاط القطعة';
+            statusBar.style.color = '#fff';
+            statusBar.style.fontSize = '1rem';
+            playSound(300);
+            setTimeout(() => spawnBlock(), 500);
+        };
+
+        // Start with a block
+        setTimeout(() => spawnBlock(), 1000);
+
+        // MediaPipe Hands
+        const hands = new Hands({locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}`});
+        hands.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.7, minTrackingConfidence: 0.7 });
+        
+        let isPinching = false;
+        
+        hands.onResults(results => {
+            if (!isModelLoaded) {
+                isModelLoaded = true;
+                loadingScreen.style.display = 'none';
+                audioCtx.resume();
+            }
+            
+            // Update physics
+            Engine.update(engine, 1000 / 60);
+            
+            ctx.save();
+            ctx.clearRect(0, 0, w, h);
+            
+            // Draw video with overlay
+            ctx.drawImage(video, 0, 0, w, h);
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+            ctx.fillRect(0, 0, w, h);
+            
+            // Draw ground
+            ctx.fillStyle = '#222';
+            ctx.fillRect(0, h - 50, w, 50);
+            ctx.strokeStyle = '#ff6b35';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(0, h - 50);
+            ctx.lineTo(w, h - 50);
+            ctx.stroke();
+            
+            // Draw goal line
+            ctx.strokeStyle = hasWon ? '#00ff00' : '#ffff00';
+            ctx.lineWidth = 4;
+            ctx.setLineDash([20, 10]);
+            ctx.beginPath();
+            ctx.moveTo(0, goalLineY);
+            ctx.lineTo(w, goalLineY);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            
+            // Goal line label
+            ctx.font = 'bold 20px Orbitron';
+            ctx.fillStyle = hasWon ? '#00ff00' : '#ffff00';
+            ctx.textAlign = 'center';
+            ctx.fillText(hasWon ? '🏆 الهدف! 🏆' : '⭐ الهدف ⭐', w / 2, goalLineY - 10);
+            
+            // Check for win
+            if (!hasWon) checkWin();
+            
+            // Update and draw particles
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.x += p.vx;
+                p.y += p.vy;
+                p.vy += 0.3;
+                p.life -= 0.02;
+                if (p.life <= 0) { particles.splice(i, 1); continue; }
+                
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, 5 * p.life, 0, Math.PI * 2);
+                ctx.fillStyle = p.color + Math.floor(p.life * 255).toString(16).padStart(2, '0');
+                ctx.fill();
+            }
+            
+            // Draw blocks and cleanup fallen ones
+            for (let i = blocks.length - 1; i >= 0; i--) {
+                const block = blocks[i];
+                const pos = block.position;
+                
+                // Remove blocks that fell below ground (shouldn't happen with walls, but safety check)
+                if (pos.y > h + 200) {
+                    World.remove(engine.world, block);
+                    blocks.splice(i, 1);
+                    if (block === currentBlock) {
+                        currentBlock = null;
+                        isGrabbing = false;
+                        // Spawn new block after a delay
+                        setTimeout(() => {
+                            if (!currentBlock || currentBlock.placed) {
+                                spawnBlock();
+                            }
+                        }, 500);
+                    }
+                    continue;
+                }
+                
+                const angle = block.angle;
+                const bw = block.blockW || 100;
+                const bh = block.blockH || 40;
+                
+                ctx.save();
+                ctx.translate(pos.x, pos.y);
+                ctx.rotate(angle);
+                
+                // Glow
+                ctx.shadowColor = block.color;
+                ctx.shadowBlur = block === currentBlock && !block.placed ? 25 : 10;
+                
+                // Draw rectangle directly
+                ctx.beginPath();
+                ctx.rect(-bw/2, -bh/2, bw, bh);
+                ctx.closePath();
+                
+                ctx.fillStyle = block.color;
+                ctx.fill();
+                ctx.strokeStyle = '#fff';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+                
+                ctx.shadowBlur = 0;
+                ctx.restore();
+            }
+            
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                const landmarks = results.multiHandLandmarks[0];
+                
+                // Draw hand skeleton
+                ctx.shadowColor = '#ff6b35';
+                ctx.shadowBlur = 8;
+                drawConnectors(ctx, landmarks, HAND_CONNECTIONS, {color: 'rgba(255,255,255,0.3)', lineWidth: 2});
+                ctx.shadowBlur = 0;
+                
+                const thumb = landmarks[4];
+                const index = landmarks[8];
+                const pinchDist = Math.hypot(thumb.x - index.x, thumb.y - index.y);
+                const wasPinching = isPinching;
+                isPinching = pinchDist < 0.06;
+                
+                // Smoothed position
+                const rawX = (thumb.x + index.x) / 2 * w;
+                const rawY = (thumb.y + index.y) / 2 * h;
+                smoothedHand.x += (rawX - smoothedHand.x) * SMOOTHING;
+                smoothedHand.y += (rawY - smoothedHand.y) * SMOOTHING;
+                
+                // Draw cursor
+                const cursorSize = isPinching ? 25 : 15;
+                ctx.beginPath();
+                ctx.arc(smoothedHand.x, smoothedHand.y, cursorSize, 0, Math.PI * 2);
+                ctx.fillStyle = isPinching ? '#ff6b35' : 'rgba(255,255,255,0.6)';
+                ctx.fill();
+                
+                // Grab logic
+                if (isPinching && !wasPinching && currentBlock && !currentBlock.placed) {
+                    // Check if near block
+                    const dist = Math.hypot(smoothedHand.x - currentBlock.position.x, smoothedHand.y - currentBlock.position.y);
+                    if (dist < 120) {
+                        isGrabbing = true;
+                        Body.setStatic(currentBlock, true);
+                        Body.setAngle(currentBlock, 0);
+                        statusBar.textContent = '✊ ممسك! افلت لوضع القطعة';
+                        statusBar.style.color = '#ff6b35';
+                        playSound(400);
+                    }
+                }
+                
+                if (isPinching && isGrabbing && currentBlock) {
+                    Body.setPosition(currentBlock, {x: smoothedHand.x, y: smoothedHand.y});
+                    Body.setAngle(currentBlock, 0);
+                    Body.setVelocity(currentBlock, {x: 0, y: 0});
+                }
+                
+                if (!isPinching && wasPinching && isGrabbing && currentBlock) {
+                    isGrabbing = false;
+                    Body.setStatic(currentBlock, false);
+                    Body.setVelocity(currentBlock, {x: 0, y: 8});
+                    Body.setAngularVelocity(currentBlock, 0);
+                    currentBlock.placed = true;
+                    blockCount++;
+                    blocksDisplay.textContent = blockCount;
+                    
+                    const placedBlock = currentBlock;
+                    
+                    spawnParticles(currentBlock.position.x, currentBlock.position.y, currentBlock.color);
+                    playSound(600, 0.15);
+                    
+                    // Update height after a delay
+                    setTimeout(() => {
+                        const height = calculateHeight();
+                        heightDisplay.textContent = height;
+                        if (height > bestHeight) {
+                            bestHeight = height;
+                            bestDisplay.textContent = bestHeight;
+                            localStorage.setItem('builderBest', bestHeight);
+                        }
+                    }, 1000);
+                    
+                    // Spawn new block after current one settles
+                    currentBlock = null;
+                    setTimeout(() => {
+                        if (!hasWon) {
+                            spawnBlock();
+                            statusBar.textContent = '👌 اقرص لالتقاط القطعة';
+                            statusBar.style.color = '#fff';
+                        }
+                    }, 800);
+                }
+            } else {
+                // When hand is lost, if we were grabbing, give a short grace period
+                // Don't immediately drop the block
+            }
+            
+            ctx.restore();
+        });
+
+        // Detect mobile and use lower resolution
+        const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+        const camWidth = isMobile ? 640 : 1280;
+        const camHeight = isMobile ? 480 : 720;
+        
+        const camera = new Camera(video, {
+            onFrame: async () => { await hands.send({image: video}); },
+            width: camWidth, height: camHeight
+        });
+        
+        camera.start().catch(err => {
+            loadingScreen.innerHTML = '<div style="text-align:center;color:#ff0055;"><div style="font-size:3rem;">📷</div>فشل تشغيل الكاميرا</div>';
+        });
+    </script>
+</body>
+</html>

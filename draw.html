@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Neon Canvas - Faan AI</title>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&family=Tajawal:wght@500;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        
+        body {
+            background: #000;
+            color: #fff;
+            font-family: 'Tajawal', sans-serif;
+            overflow: hidden;
+            height: 100vh; width: 100vw;
+        }
+        
+        canvas {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            transform: scaleX(-1);
+            z-index: 1;
+        }
+
+        #loadingScreen {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: linear-gradient(135deg, #0a0a1a 0%, #1a0a2e 100%);
+            z-index: 50;
+            display: flex; flex-direction: column;
+            justify-content: center; align-items: center;
+        }
+        
+        .loader {
+            width: 80px; height: 80px;
+            border: 4px solid rgba(255, 107, 53, 0.1);
+            border-top: 4px solid #ff6b35;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin-bottom: 25px;
+        }
+        
+        .loader-text {
+            font-family: 'Orbitron', sans-serif;
+            color: #ff6b35;
+            font-size: 1.2rem;
+        }
+        
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        .hud {
+            position: absolute; 
+            top: 20px; left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.8);
+            padding: 15px 30px;
+            border-radius: 30px;
+            border: 2px solid rgba(255, 107, 53, 0.5);
+            text-align: center;
+            z-index: 10;
+            backdrop-filter: blur(15px);
+            pointer-events: none;
+        }
+
+        .mode-text { 
+            font-family: 'Orbitron', sans-serif;
+            font-size: 1.2rem; 
+            color: #ff6b35;
+            margin-bottom: 5px;
+        }
+        
+        .instruction {
+            color: #aaa;
+            font-size: 0.9rem;
+        }
+
+        .back-btn {
+            position: absolute; 
+            bottom: 30px; left: 50%;
+            transform: translateX(-50%);
+            text-decoration: none; 
+            color: white;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 15px 35px;
+            border: 2px solid rgba(255,255,255,0.2);
+            border-radius: 50px;
+            z-index: 100;
+            font-weight: bold;
+            pointer-events: auto;
+            transition: all 0.3s;
+            backdrop-filter: blur(10px);
+        }
+        
+        .back-btn:hover {
+            border-color: #ff6b35;
+            color: #ff6b35;
+        }
+        
+        /* Color palette */
+        .palette {
+            position: absolute;
+            right: 20px;
+            top: 50%;
+            transform: translateY(-50%);
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            z-index: 10;
+        }
+        
+        .color-btn {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            border: 3px solid rgba(255,255,255,0.3);
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+        
+        .color-btn:hover, .color-btn.active {
+            transform: scale(1.2);
+            border-color: #fff;
+            box-shadow: 0 0 20px currentColor;
+        }
+        
+        /* Brush size */
+        .brush-size {
+            position: absolute;
+            left: 20px;
+            top: 50%;
+            transform: translateY(-50%);
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            z-index: 10;
+            background: rgba(0,0,0,0.6);
+            padding: 15px;
+            border-radius: 30px;
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+        
+        .size-btn {
+            background: #fff;
+            border-radius: 50%;
+            cursor: pointer;
+            transition: all 0.3s;
+            border: 2px solid transparent;
+        }
+        
+        .size-btn:hover, .size-btn.active {
+            border-color: #ff6b35;
+        }
+
+        #countdownBox {
+            position: absolute; 
+            top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(255, 0, 85, 0.9);
+            width: 140px; height: 140px;
+            border-radius: 50%;
+            display: none;
+            justify-content: center; 
+            align-items: center;
+            z-index: 20;
+            box-shadow: 0 0 60px rgba(255, 0, 85, 0.8);
+            border: 4px solid #fff;
+            flex-direction: column;
+        }
+        
+        #countdownText {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 4rem; 
+            font-weight: bold; 
+            color: #fff;
+        }
+        
+        #clearLabel {
+            font-size: 1rem;
+            color: #fff;
+        }
+
+        .video-input { display: none; }
+    </style>
+</head>
+<body>
+    <div id="loadingScreen">
+        <div class="loader"></div>
+        <div class="loader-text">جاري التحميل...</div>
+    </div>
+
+    <a href="index.html" class="back-btn">🏠 خروج</a>
+
+    <div class="hud">
+        <div class="mode-text" id="modeText">✋ جاهز للرسم</div>
+        <div class="instruction">👌 اقرص للرسم | 👐 يدين للمربع | ✊✊ قبضتين للمسح</div>
+    </div>
+    
+    <div class="palette">
+        <div class="color-btn active" style="background:#00ffff" data-color="#00ffff"></div>
+        <div class="color-btn" style="background:#ff00ff" data-color="#ff00ff"></div>
+        <div class="color-btn" style="background:#ffff00" data-color="#ffff00"></div>
+        <div class="color-btn" style="background:#00ff88" data-color="#00ff88"></div>
+        <div class="color-btn" style="background:#ff6b35" data-color="#ff6b35"></div>
+        <div class="color-btn" style="background:#ff0055" data-color="#ff0055"></div>
+        <div class="color-btn" style="background:#ffffff" data-color="#ffffff"></div>
+    </div>
+    
+    <div class="brush-size">
+        <div class="size-btn" style="width:15px;height:15px" data-size="3"></div>
+        <div class="size-btn active" style="width:25px;height:25px" data-size="6"></div>
+        <div class="size-btn" style="width:35px;height:35px" data-size="12"></div>
+    </div>
+
+    <div id="countdownBox">
+        <h1 id="countdownText">3</h1>
+        <div id="clearLabel">جاري المسح...</div>
+    </div>
+
+    <video class="video-input" playsinline webkit-playsinline muted autoplay></video>
+    <canvas class="output_canvas"></canvas>
+
+    <script>
+        const videoElement = document.querySelector('.video-input');
+        const canvasElement = document.querySelector('.output_canvas');
+        const canvasCtx = canvasElement.getContext('2d');
+        const modeText = document.getElementById('modeText');
+        const countdownBox = document.getElementById('countdownBox');
+        const countdownText = document.getElementById('countdownText');
+        const loadingScreen = document.getElementById('loadingScreen');
+
+        let freePaths = [];
+        let currentPath = [];
+        let rectangles = [];
+        let tempRect = null;
+        let isFraming = false;
+        let isClearing = false;
+        let isModelLoaded = false;
+        let canvasW, canvasH;
+        
+        // Drawing settings
+        let currentColor = '#00ffff';
+        let brushSize = 6;
+        
+        // Smoothing
+        let smoothedPoint = { x: 0, y: 0 };
+        const SMOOTHING = 0.5;
+        
+        // Audio
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        
+        function playSound(freq, duration = 0.1) {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.frequency.value = freq;
+            osc.type = 'sine';
+            gain.gain.setValueAtTime(0.05, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
+            osc.start();
+            osc.stop(audioCtx.currentTime + duration);
+        }
+        
+        // Color palette
+        document.querySelectorAll('.color-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.color-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                currentColor = btn.dataset.color;
+            });
+        });
+        
+        // Brush size
+        document.querySelectorAll('.size-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.size-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                brushSize = parseInt(btn.dataset.size);
+            });
+        });
+
+        function resizeCanvas() {
+            canvasElement.width = window.innerWidth;
+            canvasElement.height = window.innerHeight;
+            canvasW = canvasElement.width;
+            canvasH = canvasElement.height;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        const hands = new Hands({locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`});
+        hands.setOptions({ maxNumHands: 2, modelComplexity: 1, minDetectionConfidence: 0.7, minTrackingConfidence: 0.7 });
+        hands.onResults(onResults);
+
+        function onResults(results) {
+            if (!isModelLoaded) {
+                isModelLoaded = true;
+                loadingScreen.style.display = 'none';
+                audioCtx.resume();
+            }
+
+            canvasCtx.save();
+            canvasCtx.clearRect(0, 0, canvasW, canvasH);
+            canvasCtx.drawImage(results.image, 0, 0, canvasW, canvasH);
+            
+            // Dark overlay
+            canvasCtx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+            canvasCtx.fillRect(0, 0, canvasW, canvasH);
+
+            drawSavedContent();
+
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                const handsCount = results.multiHandLandmarks.length;
+
+                for (const landmarks of results.multiHandLandmarks) {
+                    canvasCtx.shadowColor = currentColor;
+                    canvasCtx.shadowBlur = 5;
+                    drawConnectors(canvasCtx, landmarks, HAND_CONNECTIONS, {color: 'rgba(255,255,255,0.2)', lineWidth: 1});
+                    canvasCtx.shadowBlur = 0;
+                }
+
+                // Clear gesture (two fists)
+                if (handsCount === 2) {
+                    const h1 = results.multiHandLandmarks[0];
+                    const h2 = results.multiHandLandmarks[1];
+                    if (isFist(h1) && isFist(h2) && !isClearing) {
+                        startClearSequence();
+                    }
+                }
+
+                if (!isClearing) {
+                    if (handsCount === 2) {
+                        const h1 = results.multiHandLandmarks[0];
+                        const h2 = results.multiHandLandmarks[1];
+
+                        if (!isFist(h1) && !isFist(h2)) {
+                            const p1 = {x: h1[8].x * canvasW, y: h1[8].y * canvasH};
+                            const p2 = {x: h2[8].x * canvasW, y: h2[8].y * canvasH};
+                            const h1Open = isHandOpen(h1);
+                            const h2Open = isHandOpen(h2);
+
+                            if (!h1Open && !h2Open) {
+                                isFraming = true;
+                                modeText.innerText = "🔲 وضع الإطار";
+                                modeText.style.color = "#00ff88";
+
+                                const rectX = Math.min(p1.x, p2.x);
+                                const rectY = Math.min(p1.y, p2.y);
+                                const rectW = Math.abs(p1.x - p2.x);
+                                const rectH = Math.abs(p1.y - p2.y);
+                                tempRect = {x: rectX, y: rectY, w: rectW, h: rectH, color: currentColor};
+
+                                canvasCtx.shadowColor = currentColor;
+                                canvasCtx.shadowBlur = 20;
+                                canvasCtx.beginPath();
+                                canvasCtx.rect(rectX, rectY, rectW, rectH);
+                                canvasCtx.strokeStyle = currentColor;
+                                canvasCtx.lineWidth = 4;
+                                canvasCtx.setLineDash([10, 10]);
+                                canvasCtx.stroke();
+                                canvasCtx.setLineDash([]);
+                                canvasCtx.shadowBlur = 0;
+                            } else {
+                                if (isFraming && tempRect) {
+                                    rectangles.push({...tempRect});
+                                    playSound(600);
+                                    tempRect = null;
+                                    isFraming = false;
+                                } else {
+                                    modeText.innerText = "👐 اقرص بيدين للمربع";
+                                    modeText.style.color = "#fff";
+                                }
+                            }
+                        }
+                        currentPath = [];
+                    } else if (handsCount === 1) {
+                        const h1 = results.multiHandLandmarks[0];
+                        
+                        if (isPinching(h1)) {
+                            modeText.innerText = "✏️ رسم حر";
+                            modeText.style.color = currentColor;
+
+                            const rawX = (h1[8].x + h1[4].x) / 2 * canvasW;
+                            const rawY = (h1[8].y + h1[4].y) / 2 * canvasH;
+                            
+                            smoothedPoint.x += (rawX - smoothedPoint.x) * SMOOTHING;
+                            smoothedPoint.y += (rawY - smoothedPoint.y) * SMOOTHING;
+
+                            currentPath.push({x: smoothedPoint.x, y: smoothedPoint.y});
+                            drawPath(currentPath, currentColor, brushSize, true);
+                            
+                            // Drawing sound
+                            if (currentPath.length % 8 === 0) playSound(300 + Math.random() * 200, 0.03);
+                        } else {
+                            modeText.innerText = "👌 اقرص للرسم";
+                            modeText.style.color = "#fff";
+                            if (currentPath.length > 0) {
+                                freePaths.push({points: [...currentPath], color: currentColor, size: brushSize});
+                                currentPath = [];
+                            }
+                        }
+                    }
+                } else {
+                    modeText.innerText = "⏳ جاري المسح...";
+                    modeText.style.color = "#ff0055";
+                }
+            } else {
+                if (currentPath.length > 0) {
+                    freePaths.push({points: [...currentPath], color: currentColor, size: brushSize});
+                    currentPath = [];
+                }
+            }
+            canvasCtx.restore();
+        }
+
+        function startClearSequence() {
+            isClearing = true;
+            freePaths = [];
+            rectangles = [];
+            currentPath = [];
+            tempRect = null;
+
+            countdownBox.style.display = 'flex';
+            let count = 3;
+            countdownText.innerText = count;
+            playSound(400);
+
+            const timer = setInterval(() => {
+                count--;
+                if (count > 0) {
+                    countdownText.innerText = count;
+                    playSound(400 + (3-count) * 100);
+                } else {
+                    clearInterval(timer);
+                    countdownText.innerText = "✓";
+                    playSound(800, 0.2);
+                    setTimeout(() => {
+                        countdownBox.style.display = 'none';
+                        isClearing = false;
+                    }, 500);
+                }
+            }, 800);
+        }
+
+        function isFist(landmarks) {
+            const wrist = landmarks[0];
+            let foldedFingers = 0;
+            const tips = [8, 12, 16, 20];
+            const pips = [6, 10, 14, 18];
+            for (let i = 0; i < 4; i++) {
+                const tipDist = dist(landmarks[tips[i]], wrist);
+                const pipDist = dist(landmarks[pips[i]], wrist);
+                if (tipDist < pipDist) foldedFingers++;
+            }
+            return foldedFingers >= 3;
+        }
+
+        function dist(p1, p2) { return Math.hypot(p1.x - p2.x, p1.y - p2.y); }
+
+        function isPinching(landmarks) {
+            const thumb = landmarks[4];
+            const index = landmarks[8];
+            return Math.hypot(index.x - thumb.x, index.y - thumb.y) < 0.055;
+        }
+
+        function isHandOpen(landmarks) {
+            const tipMiddle = landmarks[12];
+            const wrist = landmarks[0];
+            return !isPinching(landmarks) && Math.hypot(tipMiddle.x - wrist.x, tipMiddle.y - wrist.y) > 0.28;
+        }
+
+        function drawSavedContent() {
+            for (let pathData of freePaths) {
+                drawPath(pathData.points, pathData.color, pathData.size, false);
+            }
+            for (let rect of rectangles) {
+                canvasCtx.shadowColor = rect.color;
+                canvasCtx.shadowBlur = 20;
+                canvasCtx.beginPath();
+                canvasCtx.rect(rect.x, rect.y, rect.w, rect.h);
+                canvasCtx.strokeStyle = rect.color;
+                canvasCtx.lineWidth = 5;
+                canvasCtx.stroke();
+                canvasCtx.shadowBlur = 0;
+            }
+        }
+
+        function drawPath(path, color, width, isActive) {
+            if (path.length < 2) return;
+            
+            // Glow effect
+            canvasCtx.shadowColor = color;
+            canvasCtx.shadowBlur = isActive ? 25 : 15;
+            
+            canvasCtx.beginPath();
+            canvasCtx.moveTo(path[0].x, path[0].y);
+            
+            // Smooth curve
+            for (let i = 1; i < path.length - 2; i++) {
+                const xc = (path[i].x + path[i + 1].x) / 2;
+                const yc = (path[i].y + path[i + 1].y) / 2;
+                canvasCtx.quadraticCurveTo(path[i].x, path[i].y, xc, yc);
+            }
+            
+            if (path.length > 2) {
+                canvasCtx.quadraticCurveTo(
+                    path[path.length - 2].x, path[path.length - 2].y,
+                    path[path.length - 1].x, path[path.length - 1].y
+                );
+            } else {
+                canvasCtx.lineTo(path[path.length - 1].x, path[path.length - 1].y);
+            }
+            
+            canvasCtx.strokeStyle = color;
+            canvasCtx.lineWidth = width;
+            canvasCtx.lineCap = 'round';
+            canvasCtx.lineJoin = 'round';
+            canvasCtx.stroke();
+            
+            // Inner bright line
+            canvasCtx.shadowBlur = 0;
+            canvasCtx.strokeStyle = 'rgba(255,255,255,0.5)';
+            canvasCtx.lineWidth = width / 3;
+            canvasCtx.stroke();
+        }
+
+        // Detect mobile and use lower resolution
+        const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+        const camWidth = isMobile ? 640 : 1280;
+        const camHeight = isMobile ? 480 : 720;
+        
+        const camera = new Camera(videoElement, {
+            onFrame: async () => { await hands.send({image: videoElement}); },
+            width: camWidth, height: camHeight
+        });
+        
+        camera.start().catch(err => {
+            loadingScreen.innerHTML = '<div style="text-align:center;color:#ff0055;"><div style="font-size:3rem;">📷</div>فشل تشغيل الكاميرا</div>';
+        });
+    </script>
+</body>
+</html>

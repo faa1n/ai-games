@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ball Physics - Faan AI</title>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&family=Tajawal:wght@500;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        
+        body {
+            font-family: 'Tajawal', sans-serif;
+            background: #000;
+            overflow: hidden;
+            height: 100vh;
+        }
+        
+        #loadingScreen {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: linear-gradient(135deg, #0a0a1a 0%, #1a0a2e 100%);
+            z-index: 50;
+            display: flex; flex-direction: column;
+            justify-content: center; align-items: center;
+        }
+        
+        .loader {
+            width: 80px; height: 80px;
+            border: 4px solid rgba(255, 107, 53, 0.1);
+            border-top: 4px solid #ff6b35;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin-bottom: 25px;
+        }
+        
+        .loader-text {
+            font-family: 'Orbitron', sans-serif;
+            color: #ff6b35;
+            font-size: 1.2rem;
+        }
+        
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        canvas {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            transform: scaleX(-1);
+        }
+
+        .hud {
+            position: absolute;
+            top: 20px; left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.8);
+            padding: 15px 30px;
+            border-radius: 30px;
+            border: 2px solid rgba(255, 107, 53, 0.5);
+            z-index: 10;
+            backdrop-filter: blur(15px);
+            text-align: center;
+            pointer-events: none;
+        }
+        
+        .score-text {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 1.3rem;
+            color: #ff6b35;
+        }
+        
+        .status-text {
+            color: #aaa;
+            font-size: 0.9rem;
+            margin-top: 5px;
+        }
+
+        .back-btn {
+            position: absolute;
+            bottom: 30px; left: 50%;
+            transform: translateX(-50%);
+            text-decoration: none;
+            color: white;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 15px 35px;
+            border: 2px solid rgba(255,255,255,0.2);
+            border-radius: 50px;
+            z-index: 100;
+            font-weight: bold;
+            transition: all 0.3s;
+            backdrop-filter: blur(10px);
+        }
+        
+        .back-btn:hover {
+            border-color: #ff6b35;
+            color: #ff6b35;
+        }
+
+        .controls {
+            position: absolute;
+            right: 20px;
+            top: 50%;
+            transform: translateY(-50%);
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            z-index: 10;
+        }
+        
+        .control-btn {
+            background: rgba(0, 0, 0, 0.7);
+            border: 2px solid rgba(255,255,255,0.2);
+            color: #fff;
+            width: 50px; height: 50px;
+            border-radius: 50%;
+            font-size: 1.5rem;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+        
+        .control-btn:hover {
+            border-color: #ff6b35;
+            transform: scale(1.1);
+        }
+
+        video { display: none; }
+    </style>
+</head>
+<body>
+    <div id="loadingScreen">
+        <div class="loader"></div>
+        <div class="loader-text">جاري التحميل...</div>
+    </div>
+
+    <canvas id="canvas"></canvas>
+    <video id="video" playsinline webkit-playsinline muted autoplay></video>
+    
+    <div class="hud">
+        <div class="score-text">⚡ الرميات: <span id="throwCount">0</span></div>
+        <div class="status-text" id="status">👌 اقرص للإمساك بالكرة</div>
+    </div>
+    
+    <div class="controls">
+        <button class="control-btn" id="addBall" title="إضافة كرة">➕</button>
+        <button class="control-btn" id="gravityToggle" title="تبديل الجاذبية">🌍</button>
+        <button class="control-btn" id="resetBalls" title="إعادة تعيين">🔄</button>
+    </div>
+
+    <a href="index.html" class="back-btn">🏠 خروج</a>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const video = document.getElementById('video');
+        const loadingScreen = document.getElementById('loadingScreen');
+        const throwCountEl = document.getElementById('throwCount');
+        const statusEl = document.getElementById('status');
+
+        let w, h;
+        let balls = [];
+        let gravity = 0.3;
+        let gravityEnabled = true;
+        let throwCount = 0;
+        let isModelLoaded = false;
+        
+        // Smoothed hand position
+        let smoothedHand = { x: 0, y: 0 };
+        const SMOOTHING = 0.4;
+        
+        // Trail particles
+        let particles = [];
+        
+        // Audio
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        
+        function playSound(freq, duration = 0.1, type = 'sine') {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.frequency.value = freq;
+            osc.type = type;
+            gain.gain.setValueAtTime(0.08, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
+            osc.start();
+            osc.stop(audioCtx.currentTime + duration);
+        }
+
+        function resize() {
+            canvas.width = w = window.innerWidth;
+            canvas.height = h = window.innerHeight;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        class Ball {
+            constructor(x, y, radius = 35, color = null) {
+                this.x = x || w / 2;
+                this.y = y || h / 3;
+                this.vx = 0;
+                this.vy = 0;
+                this.radius = radius;
+                this.color = color || `hsl(${Math.random() * 360}, 70%, 60%)`;
+                this.grabbed = false;
+                this.trail = [];
+                this.grabHistory = [];
+            }
+            
+            update() {
+                if (!this.grabbed) {
+                    if (gravityEnabled) this.vy += gravity;
+                    this.x += this.vx;
+                    this.y += this.vy;
+                    
+                    // Air resistance
+                    this.vx *= 0.995;
+                    this.vy *= 0.995;
+                    
+                    // Bounce off walls
+                    if (this.x - this.radius < 0) { this.x = this.radius; this.vx *= -0.8; this.onBounce(); }
+                    if (this.x + this.radius > w) { this.x = w - this.radius; this.vx *= -0.8; this.onBounce(); }
+                    if (this.y - this.radius < 0) { this.y = this.radius; this.vy *= -0.8; this.onBounce(); }
+                    if (this.y + this.radius > h) { this.y = h - this.radius; this.vy *= -0.8; this.onBounce(); }
+                }
+                
+                // Trail
+                this.trail.push({x: this.x, y: this.y, alpha: 1});
+                if (this.trail.length > 15) this.trail.shift();
+                for (let t of this.trail) t.alpha *= 0.85;
+            }
+            
+            onBounce() {
+                const speed = Math.hypot(this.vx, this.vy);
+                if (speed > 3) {
+                    playSound(200 + speed * 10, 0.08, 'triangle');
+                    // Spawn particles
+                    for (let i = 0; i < 5; i++) {
+                        particles.push({
+                            x: this.x, y: this.y,
+                            vx: (Math.random() - 0.5) * 8,
+                            vy: (Math.random() - 0.5) * 8,
+                            life: 1,
+                            color: this.color
+                        });
+                    }
+                }
+            }
+            
+            draw() {
+                // Trail
+                for (let i = 0; i < this.trail.length; i++) {
+                    const t = this.trail[i];
+                    const size = (i / this.trail.length) * this.radius * 0.7;
+                    ctx.beginPath();
+                    ctx.arc(t.x, t.y, size, 0, Math.PI * 2);
+                    ctx.fillStyle = this.color.replace(')', `, ${t.alpha * 0.3})`).replace('hsl', 'hsla');
+                    ctx.fill();
+                }
+                
+                // Glow
+                const gradient = ctx.createRadialGradient(this.x, this.y, 0, this.x, this.y, this.radius * 1.5);
+                gradient.addColorStop(0, this.color);
+                gradient.addColorStop(0.5, this.color.replace('60%)', '40%)'));
+                gradient.addColorStop(1, 'transparent');
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius * 1.5, 0, Math.PI * 2);
+                ctx.fillStyle = gradient;
+                ctx.fill();
+                
+                // Main ball
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fillStyle = this.color;
+                ctx.fill();
+                
+                // Highlight
+                ctx.beginPath();
+                ctx.arc(this.x - this.radius * 0.3, this.y - this.radius * 0.3, this.radius * 0.25, 0, Math.PI * 2);
+                ctx.fillStyle = 'rgba(255,255,255,0.5)';
+                ctx.fill();
+                
+                // Grabbed indicator
+                if (this.grabbed) {
+                    ctx.beginPath();
+                    ctx.arc(this.x, this.y, this.radius + 10, 0, Math.PI * 2);
+                    ctx.strokeStyle = '#fff';
+                    ctx.lineWidth = 3;
+                    ctx.setLineDash([8, 8]);
+                    ctx.stroke();
+                    ctx.setLineDash([]);
+                }
+            }
+            
+            contains(px, py) {
+                return Math.hypot(px - this.x, py - this.y) < this.radius + 30;
+            }
+            
+            grab(px, py) {
+                this.grabbed = true;
+                this.grabHistory = [];
+            }
+            
+            moveTo(px, py) {
+                this.grabHistory.push({x: px, y: py, t: Date.now()});
+                if (this.grabHistory.length > 5) this.grabHistory.shift();
+                this.x = px;
+                this.y = py;
+            }
+            
+            release() {
+                this.grabbed = false;
+                // Calculate velocity from grab history
+                if (this.grabHistory.length >= 2) {
+                    const recent = this.grabHistory.slice(-3);
+                    const dt = (recent[recent.length - 1].t - recent[0].t) / 1000;
+                    if (dt > 0) {
+                        this.vx = (recent[recent.length - 1].x - recent[0].x) / dt * 0.02;
+                        this.vy = (recent[recent.length - 1].y - recent[0].y) / dt * 0.02;
+                        
+                        const speed = Math.hypot(this.vx, this.vy);
+                        if (speed > 2) {
+                            throwCount++;
+                            throwCountEl.textContent = throwCount;
+                            playSound(500, 0.15);
+                        }
+                    }
+                }
+                this.grabHistory = [];
+            }
+        }
+
+        // Initial balls
+        balls.push(new Ball(w * 0.3, h * 0.3));
+        balls.push(new Ball(w * 0.7, h * 0.4));
+        balls.push(new Ball(w * 0.5, h * 0.2));
+
+        // Controls
+        document.getElementById('addBall').onclick = () => {
+            balls.push(new Ball(w / 2, h / 4));
+            playSound(600);
+        };
+        
+        document.getElementById('gravityToggle').onclick = () => {
+            gravityEnabled = !gravityEnabled;
+            document.getElementById('gravityToggle').textContent = gravityEnabled ? '🌍' : '🚀';
+            playSound(gravityEnabled ? 300 : 500);
+        };
+        
+        document.getElementById('resetBalls').onclick = () => {
+            balls = [];
+            balls.push(new Ball(w * 0.3, h * 0.3));
+            balls.push(new Ball(w * 0.7, h * 0.4));
+            balls.push(new Ball(w * 0.5, h * 0.2));
+            throwCount = 0;
+            throwCountEl.textContent = 0;
+            playSound(400);
+        };
+
+        // MediaPipe Hands
+        const hands = new Hands({locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}`});
+        hands.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.7, minTrackingConfidence: 0.7 });
+        
+        let isPinching = false;
+        let grabbedBall = null;
+        
+        hands.onResults(results => {
+            if (!isModelLoaded) {
+                isModelLoaded = true;
+                loadingScreen.style.display = 'none';
+                audioCtx.resume();
+            }
+            
+            ctx.save();
+            ctx.clearRect(0, 0, w, h);
+            
+            // Draw video with dark overlay
+            ctx.drawImage(video, 0, 0, w, h);
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
+            ctx.fillRect(0, 0, w, h);
+            
+            // Update and draw particles
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.x += p.vx;
+                p.y += p.vy;
+                p.life -= 0.03;
+                if (p.life <= 0) { particles.splice(i, 1); continue; }
+                
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, 4 * p.life, 0, Math.PI * 2);
+                ctx.fillStyle = p.color.replace(')', `, ${p.life})`).replace('hsl', 'hsla');
+                ctx.fill();
+            }
+            
+            // Update and draw balls
+            for (let ball of balls) {
+                ball.update();
+                ball.draw();
+            }
+            
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                const landmarks = results.multiHandLandmarks[0];
+                
+                // Draw hand
+                ctx.shadowColor = '#ff6b35';
+                ctx.shadowBlur = 10;
+                drawConnectors(ctx, landmarks, HAND_CONNECTIONS, {color: 'rgba(255,255,255,0.3)', lineWidth: 2});
+                ctx.shadowBlur = 0;
+                
+                const thumb = landmarks[4];
+                const index = landmarks[8];
+                const pinchDist = Math.hypot(thumb.x - index.x, thumb.y - index.y);
+                const wasPinching = isPinching;
+                isPinching = pinchDist < 0.06;
+                
+                // Calculate smoothed position
+                const rawX = (thumb.x + index.x) / 2 * w;
+                const rawY = (thumb.y + index.y) / 2 * h;
+                smoothedHand.x += (rawX - smoothedHand.x) * SMOOTHING;
+                smoothedHand.y += (rawY - smoothedHand.y) * SMOOTHING;
+                
+                // Draw pinch indicator
+                const indicatorSize = isPinching ? 20 : 12;
+                ctx.beginPath();
+                ctx.arc(smoothedHand.x, smoothedHand.y, indicatorSize, 0, Math.PI * 2);
+                ctx.fillStyle = isPinching ? '#ff6b35' : 'rgba(255,255,255,0.5)';
+                ctx.fill();
+                
+                if (isPinching && !wasPinching) {
+                    // Start grab
+                    for (let ball of balls) {
+                        if (ball.contains(smoothedHand.x, smoothedHand.y)) {
+                            grabbedBall = ball;
+                            ball.grab(smoothedHand.x, smoothedHand.y);
+                            statusEl.textContent = '✊ ممسك!';
+                            statusEl.style.color = '#ff6b35';
+                            playSound(400);
+                            break;
+                        }
+                    }
+                }
+                
+                if (isPinching && grabbedBall) {
+                    grabbedBall.moveTo(smoothedHand.x, smoothedHand.y);
+                }
+                
+                if (!isPinching && wasPinching && grabbedBall) {
+                    grabbedBall.release();
+                    grabbedBall = null;
+                    statusEl.textContent = '👌 اقرص للإمساك بالكرة';
+                    statusEl.style.color = '#aaa';
+                }
+            } else {
+                if (grabbedBall) {
+                    grabbedBall.release();
+                    grabbedBall = null;
+                    statusEl.textContent = '👌 اقرص للإمساك بالكرة';
+                    statusEl.style.color = '#aaa';
+                }
+            }
+            
+            ctx.restore();
+        });
+
+        // Detect mobile and use lower resolution
+        const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+        const camWidth = isMobile ? 640 : 1280;
+        const camHeight = isMobile ? 480 : 720;
+        
+        const camera = new Camera(video, {
+            onFrame: async () => { await hands.send({image: video}); },
+            width: camWidth, height: camHeight
+        });
+        
+        camera.start().catch(err => {
+            loadingScreen.innerHTML = '<div style="text-align:center;color:#ff0055;"><div style="font-size:3rem;">📷</div>فشل تشغيل الكاميرا</div>';
+        });
+    </script>
+</body>
+</html>

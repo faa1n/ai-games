@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Blade Slash - Faan AI</title>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&family=Tajawal:wght@500;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        
+        body {
+            font-family: 'Tajawal', sans-serif;
+            background: #000;
+            overflow: hidden;
+            height: 100vh;
+        }
+
+        #loadingScreen {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: linear-gradient(135deg, #0a0a1a 0%, #1a0a2e 100%);
+            z-index: 50;
+            display: flex; flex-direction: column;
+            justify-content: center; align-items: center;
+        }
+        
+        .loader {
+            width: 80px; height: 80px;
+            border: 4px solid rgba(255, 107, 53, 0.1);
+            border-top: 4px solid #ff6b35;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin-bottom: 25px;
+        }
+        
+        .loader-text {
+            font-family: 'Orbitron', sans-serif;
+            color: #ff6b35;
+            font-size: 1.2rem;
+        }
+        
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        canvas {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            transform: scaleX(-1);
+        }
+
+        .hud {
+            position: absolute;
+            top: 20px; left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.8);
+            padding: 15px 40px;
+            border-radius: 30px;
+            border: 2px solid rgba(255, 107, 53, 0.5);
+            z-index: 10;
+            backdrop-filter: blur(15px);
+            text-align: center;
+            display: flex;
+            gap: 30px;
+            pointer-events: none;
+        }
+        
+        .stat {
+            text-align: center;
+        }
+        
+        .stat-value {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 1.8rem;
+            color: #ff6b35;
+        }
+        
+        .stat-label {
+            color: #aaa;
+            font-size: 0.85rem;
+        }
+        
+        .lives {
+            font-size: 1.5rem;
+            letter-spacing: 5px;
+        }
+
+        .combo-display {
+            position: absolute;
+            top: 120px; left: 50%;
+            transform: translateX(-50%);
+            font-family: 'Orbitron', sans-serif;
+            font-size: 2rem;
+            color: #ff6b35;
+            text-shadow: 0 0 20px #ff6b35;
+            z-index: 10;
+            opacity: 0;
+            transition: opacity 0.3s, transform 0.3s;
+            pointer-events: none;
+        }
+        
+        .combo-display.show {
+            opacity: 1;
+            transform: translateX(-50%) scale(1.1);
+        }
+
+        .game-over {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0, 0, 0, 0.9);
+            z-index: 40;
+            display: none;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            color: #fff;
+        }
+        
+        .game-over h1 {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 3rem;
+            color: #ff0055;
+            margin-bottom: 20px;
+        }
+        
+        .game-over .final-score {
+            font-size: 2rem;
+            margin-bottom: 30px;
+        }
+        
+        .game-over button {
+            background: linear-gradient(135deg, #ff6b35, #ff0055);
+            border: none;
+            color: #fff;
+            padding: 15px 40px;
+            font-size: 1.2rem;
+            border-radius: 30px;
+            cursor: pointer;
+            font-family: 'Orbitron', sans-serif;
+        }
+
+        .back-btn {
+            position: absolute;
+            bottom: 30px; left: 50%;
+            transform: translateX(-50%);
+            text-decoration: none;
+            color: white;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 15px 35px;
+            border: 2px solid rgba(255,255,255,0.2);
+            border-radius: 50px;
+            z-index: 100;
+            font-weight: bold;
+            transition: all 0.3s;
+            backdrop-filter: blur(10px);
+        }
+        
+        .back-btn:hover {
+            border-color: #ff6b35;
+            color: #ff6b35;
+        }
+
+        video { display: none; }
+    </style>
+</head>
+<body>
+    <div id="loadingScreen">
+        <div class="loader"></div>
+        <div class="loader-text">جاري التحميل...</div>
+    </div>
+
+    <canvas id="canvas"></canvas>
+    <video id="video" playsinline webkit-playsinline muted autoplay></video>
+    
+    <div class="hud">
+        <div class="stat">
+            <div class="stat-value" id="scoreDisplay">0</div>
+            <div class="stat-label">النقاط</div>
+        </div>
+        <div class="stat">
+            <div class="stat-value lives" id="livesDisplay">❤️❤️❤️</div>
+            <div class="stat-label">الحياة</div>
+        </div>
+        <div class="stat">
+            <div class="stat-value" id="bestDisplay">0</div>
+            <div class="stat-label">أفضل</div>
+        </div>
+    </div>
+    
+    <div class="combo-display" id="comboDisplay">🔥 COMBO x3!</div>
+
+    <div class="game-over" id="gameOver">
+        <h1>💥 انتهت اللعبة!</h1>
+        <div class="final-score">النقاط: <span id="finalScore">0</span></div>
+        <button onclick="restartGame()">🔄 إعادة اللعب</button>
+    </div>
+
+    <a href="index.html" class="back-btn">🏠 خروج</a>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const video = document.getElementById('video');
+        const loadingScreen = document.getElementById('loadingScreen');
+        const scoreDisplay = document.getElementById('scoreDisplay');
+        const livesDisplay = document.getElementById('livesDisplay');
+        const bestDisplay = document.getElementById('bestDisplay');
+        const comboDisplay = document.getElementById('comboDisplay');
+        const gameOverScreen = document.getElementById('gameOver');
+
+        let w, h;
+        let isModelLoaded = false;
+        
+        // Game state
+        let score = 0;
+        let lives = 3;
+        let combo = 0;
+        let comboTimer = 0;
+        let gameRunning = true;
+        let bestScore = parseInt(localStorage.getItem('bladeBest')) || 0;
+        bestDisplay.textContent = bestScore;
+        
+        // Targets
+        let targets = [];
+        let particles = [];
+        let sliceTrail = [];
+        
+        // Smoothed hand
+        let smoothedHand = { x: 0, y: 0 };
+        let prevHand = { x: 0, y: 0 };
+        const SMOOTHING = 0.5;
+        
+        // Target types
+        const TARGET_TYPES = [
+            { emoji: '🍎', points: 10, color: '#ff4444' },
+            { emoji: '🍊', points: 10, color: '#ff8800' },
+            { emoji: '🍋', points: 10, color: '#ffff00' },
+            { emoji: '🍇', points: 15, color: '#8844ff' },
+            { emoji: '🍉', points: 20, color: '#44ff44' },
+            { emoji: '🥝', points: 15, color: '#88ff44' },
+            { emoji: '🍑', points: 10, color: '#ffaa88' }
+        ];
+        
+        const BOMB = { emoji: '💣', color: '#333' };
+        
+        // Audio
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        
+        function playSound(freq, duration = 0.1, type = 'sine') {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.frequency.value = freq;
+            osc.type = type;
+            gain.gain.setValueAtTime(0.08, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
+            osc.start();
+            osc.stop(audioCtx.currentTime + duration);
+        }
+        
+        function playSlice() {
+            playSound(800 + Math.random() * 400, 0.08, 'sawtooth');
+        }
+        
+        function playBomb() {
+            playSound(100, 0.3, 'square');
+        }
+
+        function resize() {
+            canvas.width = w = window.innerWidth;
+            canvas.height = h = window.innerHeight;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        class Target {
+            constructor() {
+                this.reset();
+            }
+            
+            reset() {
+                const type = Math.random() < 0.15 ? BOMB : TARGET_TYPES[Math.floor(Math.random() * TARGET_TYPES.length)];
+                this.emoji = type.emoji;
+                this.points = type.points || 0;
+                this.color = type.color;
+                this.isBomb = type === BOMB;
+                
+                this.x = Math.random() * (w - 200) + 100;
+                this.y = h + 50;
+                this.vx = (Math.random() - 0.5) * 8;
+                this.vy = -15 - Math.random() * 8;
+                this.radius = 45;
+                this.rotation = 0;
+                this.rotationSpeed = (Math.random() - 0.5) * 0.3;
+                this.sliced = false;
+                this.active = true;
+            }
+            
+            update() {
+                if (!this.active) return;
+                
+                this.x += this.vx;
+                this.y += this.vy;
+                this.vy += 0.4; // Gravity
+                this.rotation += this.rotationSpeed;
+                
+                // Remove if off screen
+                if (this.y > h + 100) {
+                    if (!this.sliced && !this.isBomb) {
+                        // Missed fruit
+                        combo = 0;
+                        updateComboDisplay();
+                    }
+                    this.active = false;
+                }
+            }
+            
+            draw() {
+                if (!this.active) return;
+                
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                ctx.rotate(this.rotation);
+                
+                // Glow
+                ctx.shadowColor = this.color;
+                ctx.shadowBlur = 20;
+                
+                // Draw emoji
+                ctx.font = `${this.radius * 2}px Arial`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(this.emoji, 0, 0);
+                
+                ctx.shadowBlur = 0;
+                ctx.restore();
+            }
+            
+            checkSlice(x1, y1, x2, y2) {
+                if (this.sliced || !this.active) return false;
+                
+                // Line-circle intersection
+                const dx = x2 - x1;
+                const dy = y2 - y1;
+                const fx = x1 - this.x;
+                const fy = y1 - this.y;
+                
+                const a = dx * dx + dy * dy;
+                const b = 2 * (fx * dx + fy * dy);
+                const c = (fx * fx + fy * fy) - this.radius * this.radius;
+                
+                let discriminant = b * b - 4 * a * c;
+                if (discriminant >= 0) {
+                    discriminant = Math.sqrt(discriminant);
+                    const t1 = (-b - discriminant) / (2 * a);
+                    const t2 = (-b + discriminant) / (2 * a);
+                    
+                    if ((t1 >= 0 && t1 <= 1) || (t2 >= 0 && t2 <= 1)) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+            
+            slice() {
+                this.sliced = true;
+                this.active = false;
+                
+                // Spawn particles
+                for (let i = 0; i < 15; i++) {
+                    particles.push({
+                        x: this.x,
+                        y: this.y,
+                        vx: (Math.random() - 0.5) * 15,
+                        vy: (Math.random() - 0.5) * 15 - 5,
+                        life: 1,
+                        color: this.color,
+                        size: 8 + Math.random() * 8
+                    });
+                }
+            }
+        }
+
+        // Spawn targets periodically
+        let spawnTimer = 0;
+        function spawnTarget() {
+            if (!gameRunning) return;
+            targets.push(new Target());
+        }
+
+        function updateComboDisplay() {
+            if (combo >= 3) {
+                comboDisplay.textContent = `🔥 COMBO x${combo}!`;
+                comboDisplay.classList.add('show');
+                comboTimer = 60;
+            }
+        }
+
+        function updateLives() {
+            livesDisplay.textContent = '❤️'.repeat(lives) + '🖤'.repeat(3 - lives);
+            if (lives <= 0) {
+                gameOver();
+            }
+        }
+
+        function gameOver() {
+            gameRunning = false;
+            gameOverScreen.style.display = 'flex';
+            document.getElementById('finalScore').textContent = score;
+            
+            if (score > bestScore) {
+                bestScore = score;
+                localStorage.setItem('bladeBest', bestScore);
+                bestDisplay.textContent = bestScore;
+            }
+            
+            playSound(150, 0.5, 'square');
+        }
+
+        function restartGame() {
+            score = 0;
+            lives = 3;
+            combo = 0;
+            targets = [];
+            particles = [];
+            gameRunning = true;
+            gameOverScreen.style.display = 'none';
+            scoreDisplay.textContent = 0;
+            updateLives();
+        }
+
+        // MediaPipe Hands
+        const hands = new Hands({locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}`});
+        hands.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.7, minTrackingConfidence: 0.7 });
+        
+        hands.onResults(results => {
+            if (!isModelLoaded) {
+                isModelLoaded = true;
+                loadingScreen.style.display = 'none';
+                audioCtx.resume();
+            }
+            
+            ctx.save();
+            ctx.clearRect(0, 0, w, h);
+            
+            // Draw video with overlay
+            ctx.drawImage(video, 0, 0, w, h);
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.4)';
+            ctx.fillRect(0, 0, w, h);
+            
+            if (gameRunning) {
+                // Spawn logic
+                spawnTimer++;
+                if (spawnTimer > 40 + Math.random() * 30) {
+                    spawnTarget();
+                    if (Math.random() < 0.3) spawnTarget(); // Sometimes spawn 2
+                    spawnTimer = 0;
+                }
+                
+                // Update and draw targets
+                for (let target of targets) {
+                    target.update();
+                    target.draw();
+                }
+                
+                // Remove inactive targets
+                targets = targets.filter(t => t.active || t.y < h + 100);
+                
+                // Update particles
+                for (let i = particles.length - 1; i >= 0; i--) {
+                    const p = particles[i];
+                    p.x += p.vx;
+                    p.y += p.vy;
+                    p.vy += 0.3;
+                    p.life -= 0.025;
+                    
+                    if (p.life <= 0) {
+                        particles.splice(i, 1);
+                        continue;
+                    }
+                    
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, p.size * p.life, 0, Math.PI * 2);
+                    ctx.fillStyle = p.color + Math.floor(p.life * 200).toString(16).padStart(2, '0');
+                    ctx.fill();
+                }
+                
+                // Combo display timer
+                if (comboTimer > 0) {
+                    comboTimer--;
+                    if (comboTimer === 0) {
+                        comboDisplay.classList.remove('show');
+                    }
+                }
+            }
+            
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                const landmarks = results.multiHandLandmarks[0];
+                
+                // Get index finger tip
+                const indexTip = landmarks[8];
+                const rawX = indexTip.x * w;
+                const rawY = indexTip.y * h;
+                
+                // Smooth position
+                prevHand.x = smoothedHand.x;
+                prevHand.y = smoothedHand.y;
+                smoothedHand.x += (rawX - smoothedHand.x) * SMOOTHING;
+                smoothedHand.y += (rawY - smoothedHand.y) * SMOOTHING;
+                
+                // Calculate speed
+                const speed = Math.hypot(smoothedHand.x - prevHand.x, smoothedHand.y - prevHand.y);
+                
+                // Add to trail
+                sliceTrail.push({
+                    x: smoothedHand.x,
+                    y: smoothedHand.y,
+                    alpha: 1
+                });
+                if (sliceTrail.length > 20) sliceTrail.shift();
+                
+                // Draw blade trail
+                if (sliceTrail.length > 1) {
+                    ctx.beginPath();
+                    ctx.moveTo(sliceTrail[0].x, sliceTrail[0].y);
+                    
+                    for (let i = 1; i < sliceTrail.length; i++) {
+                        const t = sliceTrail[i];
+                        t.alpha *= 0.9;
+                        ctx.lineTo(t.x, t.y);
+                    }
+                    
+                    // Glow
+                    ctx.shadowColor = '#ff6b35';
+                    ctx.shadowBlur = 25;
+                    ctx.strokeStyle = `rgba(255, 107, 53, ${Math.min(speed / 20, 1)})`;
+                    ctx.lineWidth = 8;
+                    ctx.lineCap = 'round';
+                    ctx.lineJoin = 'round';
+                    ctx.stroke();
+                    
+                    // Inner white line
+                    ctx.shadowBlur = 0;
+                    ctx.strokeStyle = `rgba(255, 255, 255, ${Math.min(speed / 30, 0.8)})`;
+                    ctx.lineWidth = 3;
+                    ctx.stroke();
+                }
+                
+                // Draw cursor point
+                ctx.beginPath();
+                ctx.arc(smoothedHand.x, smoothedHand.y, 10, 0, Math.PI * 2);
+                ctx.fillStyle = '#ff6b35';
+                ctx.shadowColor = '#ff6b35';
+                ctx.shadowBlur = 20;
+                ctx.fill();
+                ctx.shadowBlur = 0;
+                
+                // Check slicing (only if moving fast)
+                if (speed > 15 && gameRunning) {
+                    for (let target of targets) {
+                        if (target.checkSlice(prevHand.x, prevHand.y, smoothedHand.x, smoothedHand.y)) {
+                            target.slice();
+                            
+                            if (target.isBomb) {
+                                lives--;
+                                combo = 0;
+                                updateLives();
+                                playBomb();
+                                
+                                // Red flash
+                                ctx.fillStyle = 'rgba(255, 0, 0, 0.3)';
+                                ctx.fillRect(0, 0, w, h);
+                            } else {
+                                combo++;
+                                const points = target.points * (1 + Math.floor(combo / 3) * 0.5);
+                                score += Math.floor(points);
+                                scoreDisplay.textContent = score;
+                                updateComboDisplay();
+                                playSlice();
+                            }
+                        }
+                    }
+                }
+            } else {
+                // Fade trail when hand not detected
+                for (let t of sliceTrail) t.alpha *= 0.8;
+                sliceTrail = sliceTrail.filter(t => t.alpha > 0.1);
+            }
+            
+            ctx.restore();
+        });
+
+        // Detect mobile and use lower resolution
+        const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+        const camWidth = isMobile ? 640 : 1280;
+        const camHeight = isMobile ? 480 : 720;
+        
+        const camera = new Camera(video, {
+            onFrame: async () => { await hands.send({image: video}); },
+            width: camWidth, height: camHeight
+        });
+        
+        camera.start().catch(err => {
+            loadingScreen.innerHTML = '<div style="text-align:center;color:#ff0055;"><div style="font-size:3rem;">📷</div>فشل تشغيل الكاميرا</div>';
+        });
+    </script>
+</body>
+</html>

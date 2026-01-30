@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Math Challenge - Faan AI</title>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Tajawal:wght@500;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        
+        body {
+            background: linear-gradient(135deg, #0a0a1a 0%, #0a1a2e 100%);
+            color: #fff;
+            font-family: 'Tajawal', sans-serif;
+            overflow: hidden;
+            height: 100vh; width: 100vw;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        canvas {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            transform: scaleX(-1);
+            z-index: 1;
+        }
+
+        #loadingScreen {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: linear-gradient(135deg, #0a0a1a 0%, #0a1a2e 100%);
+            z-index: 50;
+            display: flex; flex-direction: column;
+            justify-content: center; align-items: center;
+        }
+        
+        .loader {
+            width: 80px; height: 80px;
+            border: 4px solid rgba(0, 229, 255, 0.1);
+            border-top: 4px solid #00e5ff;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin-bottom: 25px;
+        }
+        
+        .loader-text {
+            font-family: 'Orbitron', sans-serif;
+            color: #00e5ff;
+            font-size: 1.2rem;
+        }
+        
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        .hud {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            z-index: 10;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .timer-bar-container {
+            width: 90%;
+            height: 12px;
+            background: rgba(255,255,255,0.1);
+            border-radius: 10px;
+            margin-top: 20px;
+            overflow: hidden;
+            border: 1px solid rgba(255,255,255,0.2);
+            box-shadow: 0 0 20px rgba(0, 229, 255, 0.2);
+        }
+
+        .timer-bar {
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(90deg, #00ff88, #00e5ff);
+            transition: width 0.1s linear;
+            border-radius: 10px;
+        }
+
+        .target-zone {
+            margin-top: 25px;
+            width: 320px;
+            padding: 25px;
+            background: rgba(0, 0, 0, 0.7);
+            border: 3px solid #00e5ff;
+            border-radius: 25px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            backdrop-filter: blur(15px);
+            box-shadow: 0 0 40px rgba(0, 229, 255, 0.2), inset 0 0 30px rgba(0, 229, 255, 0.05);
+            transition: all 0.3s;
+        }
+
+        .score-text { 
+            font-family: 'Orbitron', sans-serif;
+            font-size: 1.3rem; 
+            color: #ffd700; 
+            margin-bottom: 10px;
+        }
+        
+        .question-text { 
+            font-family: 'Orbitron', sans-serif;
+            font-size: 3rem; 
+            font-weight: bold; 
+            color: #fff; 
+            letter-spacing: 3px;
+            text-shadow: 0 0 20px rgba(0, 229, 255, 0.5);
+        }
+        
+        .drop-icon {
+            font-size: 2rem;
+            margin-top: 10px;
+            animation: bounce 1s ease-in-out infinite;
+        }
+        
+        @keyframes bounce {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-10px); }
+        }
+
+        #flashOverlay {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none;
+            z-index: 5;
+            opacity: 0;
+            transition: opacity 0.15s;
+        }
+
+        #gameOverScreen {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.95);
+            z-index: 20;
+            display: none;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+            backdrop-filter: blur(10px);
+        }
+        
+        .game-over-title {
+            font-family: 'Orbitron', sans-serif;
+            color: #ff0055;
+            font-size: 3rem;
+            margin-bottom: 20px;
+            text-shadow: 0 0 30px #ff0055;
+        }
+        
+        .final-score {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 5rem;
+            color: #00e5ff;
+            text-shadow: 0 0 40px #00e5ff;
+        }
+
+        .btn {
+            background: linear-gradient(135deg, #00e5ff, #00ff88);
+            color: #000;
+            border: none;
+            padding: 18px 50px;
+            border-radius: 50px;
+            font-size: 1.3rem;
+            font-weight: bold;
+            cursor: pointer;
+            margin-top: 30px;
+            pointer-events: auto;
+            transition: all 0.3s;
+            font-family: 'Tajawal', sans-serif;
+        }
+        
+        .btn:hover {
+            transform: scale(1.05);
+            box-shadow: 0 10px 40px rgba(0, 229, 255, 0.4);
+        }
+
+        .back-btn {
+            position: absolute;
+            bottom: 30px; left: 30px;
+            text-decoration: none;
+            color: white;
+            background: rgba(0,0,0,0.6);
+            padding: 12px 25px;
+            border-radius: 50px;
+            border: 2px solid rgba(255,255,255,0.2);
+            z-index: 100;
+            font-weight: bold;
+            pointer-events: auto;
+            transition: all 0.3s;
+            backdrop-filter: blur(10px);
+        }
+        
+        .back-btn:hover {
+            border-color: #00e5ff;
+            color: #00e5ff;
+        }
+
+        .instruction {
+            margin-top: 15px;
+            font-size: 1rem;
+            color: #aaa;
+            background: rgba(0,0,0,0.5);
+            padding: 10px 20px;
+            border-radius: 20px;
+        }
+        
+        .combo {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%) scale(0);
+            font-family: 'Orbitron', sans-serif;
+            font-size: 4rem;
+            font-weight: 900;
+            color: #ffd700;
+            text-shadow: 0 0 40px #ffd700;
+            pointer-events: none;
+            z-index: 15;
+            transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        
+        .combo.show {
+            transform: translate(-50%, -50%) scale(1);
+        }
+
+        .video-input { display: none; }
+    </style>
+</head>
+<body>
+    <div id="loadingScreen">
+        <div class="loader"></div>
+        <div class="loader-text">جاري التحميل...</div>
+    </div>
+
+    <a href="index.html" class="back-btn">🏠 خروج</a>
+    <div id="flashOverlay"></div>
+    <div class="combo" id="combo">🔥 x3</div>
+
+    <div class="hud">
+        <div class="timer-bar-container">
+            <div class="timer-bar" id="timerBar"></div>
+        </div>
+
+        <div class="target-zone" id="targetZone">
+            <div class="score-text">النقاط: <span id="scoreDisplay">0</span></div>
+            <div class="question-text" id="questionDisplay">? + ?</div>
+            <div class="drop-icon">📥</div>
+        </div>
+        
+        <div class="instruction">✊ امسك الجواب واسحبه للمربع</div>
+    </div>
+
+    <div id="gameOverScreen">
+        <div class="game-over-title">⌛ انتهى الوقت!</div>
+        <p style="color:#aaa;font-size:1.2rem;margin-bottom:10px;">الإجابات الصحيحة</p>
+        <div class="final-score" id="finalScore">0</div>
+        <button class="btn" onclick="resetGame()">🔄 العب مجدداً</button>
+    </div>
+
+    <video class="video-input" playsinline webkit-playsinline muted autoplay></video>
+    <canvas class="output_canvas"></canvas>
+
+    <script>
+        const videoElement = document.querySelector('.video-input');
+        const canvasElement = document.querySelector('.output_canvas');
+        const canvasCtx = canvasElement.getContext('2d');
+        const timerBar = document.getElementById('timerBar');
+        const questionDisplay = document.getElementById('questionDisplay');
+        const scoreDisplay = document.getElementById('scoreDisplay');
+        const finalScore = document.getElementById('finalScore');
+        const gameOverScreen = document.getElementById('gameOverScreen');
+        const flashOverlay = document.getElementById('flashOverlay');
+        const targetZoneDiv = document.getElementById('targetZone');
+        const loadingScreen = document.getElementById('loadingScreen');
+        const comboEl = document.getElementById('combo');
+
+        let score = 0;
+        let combo = 0;
+        let maxTime = 12;
+        let timeLeft = maxTime;
+        let lastTime = Date.now();
+        let gameActive = true;
+        let isModelLoaded = false;
+        
+        let currentQuestion = {};
+        let buttons = [];
+        let draggedButton = null;
+        let targetZone = { x: 0, y: 0, w: 320, h: 180 };
+        
+        // Smoothing
+        let smoothedHand = { x: 0, y: 0 };
+        const SMOOTHING = 0.4;
+        
+        // Particles
+        let particles = [];
+
+        // Audio
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        
+        function playSound(freq, duration = 0.1, type = 'sine') {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.frequency.value = freq;
+            osc.type = type;
+            gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
+            osc.start();
+            osc.stop(audioCtx.currentTime + duration);
+        }
+        
+        function playCorrectSound() {
+            playSound(523, 0.1); setTimeout(() => playSound(659, 0.1), 80); setTimeout(() => playSound(784, 0.15), 160);
+        }
+        
+        function playWrongSound() {
+            playSound(200, 0.2, 'sawtooth');
+        }
+
+        function resizeCanvas() {
+            canvasElement.width = window.innerWidth;
+            canvasElement.height = window.innerHeight;
+            const rect = targetZoneDiv.getBoundingClientRect();
+            targetZone = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, w: rect.width, h: rect.height };
+            generateButtons();
+        }
+        window.addEventListener('resize', resizeCanvas);
+        
+        function generateQuestion() {
+            const ops = ['+', '-', '*', '/'];
+            const op = ops[Math.floor(Math.random() * 4)];
+            let num1, num2, answer;
+
+            if (op === '/') {
+                num2 = Math.floor(Math.random() * 9) + 2;
+                answer = Math.floor(Math.random() * 9) + 2;
+                num1 = num2 * answer;
+            } else if (op === '*') {
+                num1 = Math.floor(Math.random() * 9) + 2;
+                num2 = Math.floor(Math.random() * 9) + 2;
+                answer = num1 * num2;
+            } else {
+                num1 = Math.floor(Math.random() * 20) + 1;
+                num2 = Math.floor(Math.random() * 20) + 1;
+                if (op === '+') answer = num1 + num2;
+                else { if (num1 < num2) [num1, num2] = [num2, num1]; answer = num1 - num2; }
+            }
+
+            let opSymbol = op === '*' ? '×' : op === '/' ? '÷' : op;
+            currentQuestion = { text: `${num1} ${opSymbol} ${num2}`, answer };
+            questionDisplay.innerText = currentQuestion.text;
+            
+            let options = [answer];
+            while (options.length < 3) {
+                let range = answer > 10 ? 10 : 5;
+                let wrong = answer + Math.floor(Math.random() * (range * 2)) - range;
+                if (wrong !== answer && wrong >= 0 && !options.includes(wrong)) options.push(wrong);
+            }
+            options.sort(() => Math.random() - 0.5);
+            generateButtons(options);
+        }
+
+        function generateButtons(options) {
+            if (!options && buttons.length > 0) options = buttons.map(b => b.value);
+            if (!options) return;
+
+            buttons = [];
+            const w = canvasElement.width;
+            const h = canvasElement.height;
+            const radius = 55;
+            const startY = h - 160;
+            const positions = [w * 0.2, w * 0.5, w * 0.8];
+            const colors = ['#00e5ff', '#00ff88', '#ff00ff'];
+
+            for (let i = 0; i < 3; i++) {
+                buttons.push({
+                    x: positions[i], y: startY,
+                    initialX: positions[i], initialY: startY,
+                    r: radius, value: options[i],
+                    color: colors[i], isDragging: false
+                });
+            }
+        }
+        
+        function createParticles(x, y, color, count = 20) {
+            for (let i = 0; i < count; i++) {
+                particles.push({
+                    x, y,
+                    vx: (Math.random() - 0.5) * 15,
+                    vy: (Math.random() - 0.5) * 15,
+                    life: 1,
+                    color,
+                    size: 4 + Math.random() * 6
+                });
+            }
+        }
+        
+        function updateParticles() {
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.x += p.vx; p.y += p.vy;
+                p.life -= 0.03; p.vy += 0.3;
+                if (p.life <= 0) { particles.splice(i, 1); continue; }
+                canvasCtx.globalAlpha = p.life;
+                canvasCtx.fillStyle = p.color;
+                canvasCtx.shadowColor = p.color;
+                canvasCtx.shadowBlur = 10;
+                canvasCtx.beginPath();
+                canvasCtx.arc(p.x, p.y, p.size * p.life, 0, Math.PI * 2);
+                canvasCtx.fill();
+            }
+            canvasCtx.globalAlpha = 1;
+            canvasCtx.shadowBlur = 0;
+        }
+        
+        function showCombo() {
+            if (combo < 2) return;
+            comboEl.innerText = `🔥 x${combo}`;
+            comboEl.classList.add('show');
+            setTimeout(() => comboEl.classList.remove('show'), 800);
+        }
+
+        const hands = new Hands({locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`});
+        hands.setOptions({ maxNumHands: 2, modelComplexity: 1, minDetectionConfidence: 0.7, minTrackingConfidence: 0.7 });
+        hands.onResults(onResults);
+
+        function onResults(results) {
+            if (!isModelLoaded) {
+                isModelLoaded = true;
+                loadingScreen.style.display = 'none';
+                lastTime = Date.now();
+                audioCtx.resume();
+            }
+
+            if (gameActive) {
+                const now = Date.now();
+                const dt = (now - lastTime) / 1000;
+                lastTime = now;
+                timeLeft -= dt;
+                
+                const percent = (timeLeft / maxTime) * 100;
+                timerBar.style.width = percent + "%";
+                if (percent < 30) timerBar.style.background = "linear-gradient(90deg, #ff0055, #ff6600)";
+                else timerBar.style.background = "linear-gradient(90deg, #00ff88, #00e5ff)";
+
+                if (timeLeft <= 0) gameOver();
+            }
+
+            const w = canvasElement.width;
+            const h = canvasElement.height;
+            
+            canvasCtx.save();
+            canvasCtx.clearRect(0, 0, w, h);
+            canvasCtx.drawImage(results.image, 0, 0, w, h);
+            
+            const gradient = canvasCtx.createRadialGradient(w/2, h/2, 0, w/2, h/2, w/2);
+            gradient.addColorStop(0, 'rgba(0, 0, 0, 0.6)');
+            gradient.addColorStop(1, 'rgba(0, 0, 0, 0.85)');
+            canvasCtx.fillStyle = gradient;
+            canvasCtx.fillRect(0, 0, w, h);
+
+            updateParticles();
+            drawButtons();
+
+            if (gameActive && results.multiHandLandmarks) {
+                for (const landmarks of results.multiHandLandmarks) {
+                    // Draw hand
+                    canvasCtx.shadowColor = '#00e5ff';
+                    canvasCtx.shadowBlur = 8;
+                    drawConnectors(canvasCtx, landmarks, HAND_CONNECTIONS, {color: 'rgba(0, 229, 255, 0.4)', lineWidth: 2});
+                    canvasCtx.shadowBlur = 0;
+                    
+                    const index = { x: landmarks[8].x * w, y: landmarks[8].y * h };
+                    const thumb = { x: landmarks[4].x * w, y: landmarks[4].y * h };
+                    
+                    const rawX = (index.x + thumb.x) / 2;
+                    const rawY = (index.y + thumb.y) / 2;
+                    
+                    smoothedHand.x += (rawX - smoothedHand.x) * SMOOTHING;
+                    smoothedHand.y += (rawY - smoothedHand.y) * SMOOTHING;
+                    
+                    const dist = Math.hypot(index.x - thumb.x, index.y - thumb.y);
+                    const isPinching = dist < 50;
+
+                    // Draw cursor
+                    const cursorColor = isPinching ? '#00ff88' : 'rgba(255,255,255,0.5)';
+                    canvasCtx.shadowColor = cursorColor;
+                    canvasCtx.shadowBlur = isPinching ? 25 : 10;
+                    canvasCtx.beginPath();
+                    canvasCtx.arc(smoothedHand.x, smoothedHand.y, isPinching ? 18 : 12, 0, Math.PI*2);
+                    canvasCtx.fillStyle = cursorColor;
+                    canvasCtx.fill();
+                    canvasCtx.shadowBlur = 0;
+
+                    if (isPinching) {
+                        if (!draggedButton) {
+                            for (let btn of buttons) {
+                                const d = Math.hypot(smoothedHand.x - btn.x, smoothedHand.y - btn.y);
+                                if (d < btn.r + 25) {
+                                    draggedButton = btn;
+                                    btn.isDragging = true;
+                                    playSound(400, 0.05);
+                                    break;
+                                }
+                            }
+                        } else if (draggedButton.isDragging) {
+                            draggedButton.x = smoothedHand.x;
+                            draggedButton.y = smoothedHand.y;
+                        }
+                    } else {
+                        if (draggedButton) {
+                            checkDrop(draggedButton);
+                            draggedButton.isDragging = false;
+                            draggedButton = null;
+                        }
+                    }
+                }
+            }
+
+            // Return buttons to initial position
+            buttons.forEach(btn => {
+                if (!btn.isDragging) {
+                    btn.x += (btn.initialX - btn.x) * 0.15;
+                    btn.y += (btn.initialY - btn.y) * 0.15;
+                }
+            });
+
+            canvasCtx.restore();
+        }
+
+        function drawButtons() {
+            buttons.forEach(btn => {
+                // Shadow/glow
+                canvasCtx.shadowColor = btn.color;
+                canvasCtx.shadowBlur = btn.isDragging ? 35 : 15;
+                
+                // Background
+                canvasCtx.beginPath();
+                canvasCtx.arc(btn.x, btn.y, btn.r, 0, Math.PI*2);
+                canvasCtx.fillStyle = btn.isDragging ? btn.color : 'rgba(0, 0, 0, 0.6)';
+                canvasCtx.fill();
+                
+                // Border
+                canvasCtx.strokeStyle = btn.color;
+                canvasCtx.lineWidth = 4;
+                canvasCtx.stroke();
+                canvasCtx.shadowBlur = 0;
+
+                // Text (mirrored)
+                canvasCtx.save();
+                canvasCtx.translate(btn.x, btn.y);
+                canvasCtx.scale(-1, 1);
+                canvasCtx.fillStyle = btn.isDragging ? '#000' : '#fff';
+                canvasCtx.font = "bold 2.2rem 'Orbitron', sans-serif";
+                canvasCtx.textAlign = "center";
+                canvasCtx.textBaseline = "middle";
+                canvasCtx.fillText(btn.value, 0, 0);
+                canvasCtx.restore();
+            });
+        }
+
+        function checkDrop(btn) {
+            const inZoneX = btn.x > targetZone.x - targetZone.w/2 && btn.x < targetZone.x + targetZone.w/2;
+            const inZoneY = btn.y > targetZone.y - targetZone.h/2 && btn.y < targetZone.y + targetZone.h/2;
+
+            if (inZoneX && inZoneY) {
+                if (btn.value === currentQuestion.answer) {
+                    handleCorrect(btn);
+                } else {
+                    handleWrong(btn);
+                }
+            }
+        }
+
+        function handleCorrect(btn) {
+            score++;
+            combo++;
+            scoreDisplay.innerText = score;
+            timeLeft = Math.min(timeLeft + 2, maxTime);
+            triggerFlash('green');
+            playCorrectSound();
+            createParticles(btn.x, btn.y, '#00ff88', 25);
+            showCombo();
+            targetZoneDiv.style.borderColor = '#00ff88';
+            setTimeout(() => targetZoneDiv.style.borderColor = '#00e5ff', 300);
+            generateQuestion();
+        }
+
+        function handleWrong(btn) {
+            combo = 0;
+            triggerFlash('red');
+            playWrongSound();
+            createParticles(btn.x, btn.y, '#ff0055', 15);
+            targetZoneDiv.style.borderColor = '#ff0055';
+            setTimeout(() => targetZoneDiv.style.borderColor = '#00e5ff', 300);
+            generateQuestion();
+        }
+
+        function triggerFlash(color) {
+            flashOverlay.style.backgroundColor = color === 'red' ? 'rgba(255, 0, 85, 0.3)' : 'rgba(0, 255, 136, 0.3)';
+            flashOverlay.style.opacity = 1;
+            setTimeout(() => flashOverlay.style.opacity = 0, 150);
+        }
+
+        function gameOver() {
+            gameActive = false;
+            finalScore.innerText = score;
+            gameOverScreen.style.display = "flex";
+            playSound(200, 0.5, 'sawtooth');
+        }
+
+        window.resetGame = function() {
+            score = 0;
+            combo = 0;
+            scoreDisplay.innerText = "0";
+            timeLeft = maxTime;
+            lastTime = Date.now();
+            gameActive = true;
+            gameOverScreen.style.display = "none";
+            generateQuestion();
+        };
+
+        resizeCanvas();
+        generateQuestion();
+        
+        // Detect mobile and use lower resolution
+        const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+        const camWidth = isMobile ? 640 : 1280;
+        const camHeight = isMobile ? 480 : 720;
+        
+        const camera = new Camera(videoElement, {
+            onFrame: async () => { await hands.send({image: videoElement}); },
+            width: camWidth, height: camHeight
+        });
+        
+        camera.start().catch(err => {
+            loadingScreen.innerHTML = '<div style="text-align:center;color:#ff0055;"><div style="font-size:3rem;">📷</div>فشل تشغيل الكاميرا</div>';
+        });
+    </script>
+</body>
+</html>
